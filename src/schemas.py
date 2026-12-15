@@ -14,9 +14,12 @@ class Source(BaseModel):
     authority_area: str | None = None
     domain: str
     target_provision: str | None = None
+    amends_edition: str | None = None
+    layout: Literal["default", "numbered", "decimal", "compiled_act"] = "default"
     url: HttpUrl
     file: Path
     sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    pdf_pages: tuple[int, int] | None = None
     publication_date: date | None = None
     effective_from: date | None = None
     effective_to: date | None = None
@@ -26,11 +29,14 @@ class Source(BaseModel):
     allow_excerpt: bool = False
     allow_model: bool = False
     demo_only: bool = False
+    reference_only: bool = False
 
     @model_validator(mode="after")
     def validate_interval(self):
         if self.effective_from and self.effective_to and self.effective_to <= self.effective_from:
             raise ValueError("effective_to must follow effective_from")
+        if self.pdf_pages and not 1 <= self.pdf_pages[0] <= self.pdf_pages[1]:
+            raise ValueError("pdf_pages must be an ascending, one-based range")
         return self
 
 
@@ -52,6 +58,8 @@ class Scope(BaseModel):
         if source.review_status in {"disputed", "withdrawn"}:
             return False
         if self.edition and source.edition != self.edition:
+            return False
+        if source.reference_only and (self.mode != "source_lookup" or self.edition != source.edition):
             return False
         if self.state and source.state not in {"IN", self.state}:
             return False

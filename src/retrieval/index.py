@@ -1,3 +1,4 @@
+from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass
 from hashlib import sha256
@@ -12,6 +13,13 @@ from src.ingestion.legal_chunker import chunk_pages
 from src.ingestion.pdf_parser import parse_pdf
 from src.ingestion.registry import verify_file
 from src.schemas import Passage, Source
+
+
+def _snapshot_id(sources: list[Source], model: str, strategy: str) -> str:
+    metadata = [source.model_dump(mode="json", exclude={"pdf_pages"} if source.pdf_pages is None else None)
+                for source in sorted(sources, key=lambda item: item.edition)]
+    signature = json.dumps(["snapshot-v5", model, strategy, metadata], sort_keys=True)
+    return sha256(signature.encode()).hexdigest()[:24]
 
 
 @dataclass
@@ -78,9 +86,8 @@ class Index:
                    if s.allow_index and s.review_status not in {"disputed", "withdrawn"}]
         if not checked:
             raise ValueError("No indexable source versions in the manifest")
-        metadata = [s.model_dump(mode="json") for s, _, _ in sorted(checked, key=lambda item: item[0].edition)]
-        signature = json.dumps(["snapshot-v3", encoder.identity, strategy, metadata], sort_keys=True)
-        snapshot_id = sha256(signature.encode()).hexdigest()[:24]
+        approved = {s.edition: s for s, _, _ in checked}
+        snapshot_id = _snapshot_id(list(approved.values()), encoder.identity, strategy)
         path = self.root / f"{snapshot_id}.json"
         collection = f"construction_{snapshot_id}"
         # Serializes publishers. Readers keep using the last committed snapshot.
@@ -96,15 +103,33 @@ class Index:
                 raise RuntimeError("Active snapshot is inconsistent. Restore its vector store or build a new snapshot.")
             passages = {}
             warnings = []
+            existing = None
+            reusable = defaultdict(list)
+            reused_warnings = defaultdict(list)
+            if current:
+                previous_path = self.root / f"{current[0]}.json"
+                previous = Snapshot.load(previous_path) if previous_path.exists() else None
+                if (previous is not None
+                        and previous.id == _snapshot_id(list(previous.sources.values()), encoder.identity, strategy)
+                        and self.client.collection_exists(previous.collection)):
+                    existing = previous
+                    for passage in previous.passages.values():
+                        if previous.sources[passage.edition] == approved.get(passage.edition):
+                            reusable[passage.edition].append(passage)
+                    for warning in previous.warnings:
+                        reused_warnings[warning.partition(":")[0]].append(warning)
             for source, file, digest in checked:
-                pages, issues = parse_pdf(file)
+                if source.edition in reusable:
+                    passages.update((passage.id, passage) for passage in reusable[source.edition])
+                    warnings.extend(reused_warnings[source.edition])
+                    continue
+                pages, issues = parse_pdf(file, source.pdf_pages)
                 warnings.extend(f"{source.edition}: {issue}" for issue in issues)
                 for passage in chunk_pages(source, digest, pages, encoder.count, strategy):
                     passages[passage.id] = passage
             if not passages:
                 raise ValueError("No text could be indexed. " + " ".join(warnings))
-            snapshot = Snapshot(snapshot_id, encoder.identity, {s.edition: s for s, _, _ in checked},
-                                passages, warnings)
+            snapshot = Snapshot(snapshot_id, encoder.identity, approved, passages, warnings)
             if self.client.collection_exists(collection):
                 self.client.delete_collection(collection)
             self.client.create_collection(collection, vectors_config=models.VectorParams(
@@ -112,10 +137,20 @@ class Index:
             ))
             iterator = iter(passages.values())
             while batch := list(islice(iterator, 64)):
-                vectors = encoder.encode([passage.search_text for passage in batch])
+                vectors = {}
+                reused_ids = [passage.id for passage in batch if passage.edition in reusable]
+                if existing is not None and reused_ids:
+                    points = self.client.retrieve(existing.collection, ids=reused_ids,
+                                                  with_payload=False, with_vectors=True)
+                    vectors.update({str(point.id): point.vector for point in points
+                                    if isinstance(point.vector, list) and len(point.vector) == encoder.dimensions})
+                missing = [passage for passage in batch if passage.id not in vectors]
+                if missing:
+                    embeddings = encoder.encode([passage.search_text for passage in missing])
+                    vectors.update((passage.id, vector) for passage, vector in zip(missing, embeddings, strict=True))
                 self.client.upsert(collection, points=[
-                    models.PointStruct(id=p.id, vector=v, payload={"edition": p.edition})
-                    for p, v in zip(batch, vectors, strict=True)
+                    models.PointStruct(id=p.id, vector=vectors[p.id], payload={"edition": p.edition})
+                    for p in batch
                 ], wait=True)
             if self._vector_ids(collection) != set(passages):
                 raise RuntimeError("Vector and evidence IDs do not match")

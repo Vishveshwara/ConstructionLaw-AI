@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import date
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Path
@@ -7,9 +8,10 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import BaseModel, Field
 from typing import Literal
 
-from src.agents.reasoning import FixtureReasoner, GeminiReasoner
+from src.agents.reasoning import create_reasoner
 from src.agents.workflow import build_graph, run_input
 from src.config import Settings
+from src.retrieval.provisions import PROVISION_ID, lookup_provision, read_provisions
 from src.runtime import open_index, open_search
 from src.schemas import Scope
 
@@ -31,6 +33,7 @@ def create_app(settings: Settings | None = None):
         index = open_index(settings)
         try:
             app.state.index = index
+            app.state.provisions = read_provisions()
             try:
                 fixture = index.active().model == "fixture-token-hash-v1"
             except LookupError:
@@ -58,9 +61,13 @@ def create_app(settings: Settings | None = None):
     def ready():
         search = current_search()
         fixture = search.snapshot.model == "fixture-token-hash-v1"
+        generation_enabled = fixture or settings.generation_configured
+        provider = "fixture" if fixture else settings.llm_provider
         return {"snapshot": search.snapshot.id, "fixture": fixture,
                 "demo_enabled": fixture and settings.allow_faults,
-                "generation_enabled": fixture or bool(settings.llm_model and settings.google_api_key)}
+                "generation_enabled": generation_enabled,
+                "model_provider": provider if generation_enabled else None,
+                "model_name": settings.llm_model if not fixture and settings.generation_configured else None}
 
     @app.get("/v1/documents")
     def documents():
@@ -77,6 +84,24 @@ def create_app(settings: Settings | None = None):
         trace = search.search(request.query, request.scope)
         identifiers = dict.fromkeys(identifier for rows in trace["rankings"].values() for identifier, _ in rows[:30])
         return trace | {"snapshot": search.snapshot.id, "citations": {key: search.citation(key) for key in identifiers}}
+
+    @app.get("/v1/provisions")
+    def provisions():
+        sources = current_search().snapshot.sources
+        return [
+            {"id": history.id, "label": history.label, "state": history.state,
+             "checked_through": history.checked_through}
+            for history in app.state.provisions.values()
+            if history.first_source.edition in sources
+            and sources[history.first_source.edition].sha256 == history.first_source.sha256
+        ]
+
+    @app.get("/v1/provisions/{provision_id}")
+    def provision_as_of(as_of: date, provision_id: str = Path(pattern=PROVISION_ID)):
+        history = app.state.provisions.get(provision_id)
+        if history is None:
+            raise HTTPException(404, "Tracked provision not found")
+        return lookup_provision(history, as_of, current_search().snapshot)
 
     @app.get("/v1/evidence/{identifier}")
     def evidence(identifier: str):
@@ -99,13 +124,12 @@ def create_app(settings: Settings | None = None):
     def execute(request: SearchRequest, fault="none"):
         search = current_search()
         fixture = search.snapshot.model == "fixture-token-hash-v1"
-        if fixture:
-            reasoner = FixtureReasoner()
-        elif settings.llm_model and settings.google_api_key:
-            reasoner = GeminiReasoner(settings.llm_model, settings.google_api_key.get_secret_value())
-        else:
-            raise HTTPException(503, "Configure a model provider or run the synthetic fixture")
+        try:
+            reasoner = create_reasoner(settings, fixture=fixture)
+        except ValueError as error:
+            raise HTTPException(503, str(error)) from error
         graph = build_graph(search, reasoner, fixture=fixture, allow_faults=settings.allow_faults,
+                            local_model_editions=settings.local_model_editions,
                             checkpointer=app.state.saver)
         identifier = uuid4().hex
         result = graph.invoke(run_input(request.query, request.scope, fault),

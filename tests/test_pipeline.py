@@ -1,4 +1,5 @@
 from datetime import date
+from hashlib import sha256
 
 import pymupdf
 import pytest
@@ -8,10 +9,12 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 from scripts.fixture import fixture_sources
+from src.agents.contracts import Plan, Task
 from src.agents.reasoning import FixtureReasoner
 from src.agents.workflow import build_graph, run_input
 from src.api.main import create_app
 from src.config import Settings
+from src.evaluation.held_out import evaluate_held_out, score_pages
 from src.evaluation.metrics import rank_metrics
 from src.ingestion.legal_chunker import chunk_pages
 from src.ingestion.pdf_parser import Page, parse_pdf
@@ -50,6 +53,27 @@ def test_idempotent_snapshot_citations_and_failed_publish(corpus):
     with pytest.raises(ValueError, match="SHA-256"):
         index.build([sources[0].model_copy(update={"sha256": "0" * 64})], root, encoder)
     assert index.active().id == snapshot.id
+
+
+def test_add_source_reuses_only_compatible_embeddings(corpus, monkeypatch):
+    index, snapshot, root, sources, encoder = corpus
+    encoded = []
+    original_encode = encoder.encode
+
+    def track(texts, **kwargs):
+        encoded.extend(texts)
+        return original_encode(texts, **kwargs)
+
+    monkeypatch.setattr(encoder, "encode", track)
+    added = sources[0].model_copy(update={"edition": "new-edition"})
+    refreshed = index.build([*sources, added], root, encoder)
+    assert len(encoded) == 1
+    assert list(refreshed.passages)[:len(snapshot.passages)] == list(snapshot.passages)
+    assert index.client.count(refreshed.collection, exact=True).count == 4
+
+    encoded.clear()
+    index.build([*sources, added], root, encoder, strategy="fixed")
+    assert len(encoded) == 4
 
 
 def test_scope_is_applied_to_both_indexes(corpus):
@@ -115,6 +139,75 @@ def test_gazette_section_margins_and_annexure_namespaces(corpus):
     assert provisions[-1].provision == "Annexure - II / Rule 4"
 
 
+def test_numbered_regulations_and_model_clauses(corpus):
+    _, _, _, sources, encoder = corpus
+    regulations = sources[0].model_copy(update={"instrument": "regulations", "layout": "numbered"})
+    pages = [
+        Page(1, None, "Contents\nAnnexures\n"),
+        Page(2, None, "1. Short title:\nText.\n2. (1) Definitions.\nText.\n"),
+        Page(3, None, "Annexure - I\n3. Example entry.\n"),
+    ]
+    assert [p.provision for p in chunk_pages(regulations, "digest", pages, encoder.count)] == [
+        "Preamble", "Regulation 1", "Regulation 2", "Annexure - I",
+    ]
+    model = regulations.model_copy(update={"layout": "decimal"})
+    pages = [Page(1, None, "5.4.3 Stairways ................ 84\n"),
+             Page(2, None, "5.4.3 Stairways\nProvision text.\n")]
+    assert [p.provision for p in chunk_pages(model, "digest", pages, encoder.count)] == [
+        "Preamble", "Clause 5.4.3",
+    ]
+
+
+def test_compiled_act_sections_remain_separately_searchable(corpus):
+    index, _, root, sources, encoder = corpus
+    path = root / "compiled-act.pdf"
+    with pymupdf.open() as document:
+        document.new_page().insert_text(
+            (50, 50), "1. Short title.\n2. general definitions.\n2-A. Inserted delegation provision.\n3. Next section.",
+        )
+        document.save(path)
+    source = sources[0].model_copy(update={"file": path.name, "sha256": sha256(path.read_bytes()).hexdigest(),
+                                          "instrument": "act", "layout": "compiled_act"})
+    snapshot = index.build([source], root, encoder)
+    assert [p.provision for p in snapshot.passages.values()] == [
+        "Section 1", "Section 2", "Section 2-A", "Section 3",
+    ]
+    search = Search(snapshot, index.client, encoder)
+    result = search.search("Show Section 2 – A", Scope(edition=source.edition))
+    assert [snapshot.passages[key].provision for key, _ in result["rankings"]["exact"]] == ["Section 2-A"]
+
+
+def test_gazette_page_range_preserves_original_citation_page(corpus):
+    index, _, root, sources, encoder = corpus
+    path = root / "gazette.pdf"
+    with pymupdf.open() as document:
+        for body in ("Contents and unrelated notices", "The selected planning amendment",
+                     "A separate act about another subject"):
+            document.new_page().insert_text((50, 50), body)
+        document.save(path)
+    source = sources[0].model_copy(update={"file": path.name, "sha256": sha256(path.read_bytes()).hexdigest(),
+                                          "target_provision": "Planning amendment", "pdf_pages": (2, 2)})
+    snapshot = index.build([source], root, encoder)
+    passage, = snapshot.passages.values()
+    assert passage.text.strip() == "The selected planning amendment"
+    assert passage.spans[0].pdf_page == 2
+    search = Search(snapshot, index.client, encoder)
+    assert search.citation(passage.id)["spans"][0]["url"].endswith("#page=2")
+    with pytest.raises(ValueError, match="Page range"):
+        parse_pdf(path, (2, 4))
+
+
+def test_reference_editions_require_explicit_lookup(corpus):
+    _, _, _, sources, _ = corpus
+    source = sources[0].model_copy(update={"reference_only": True, "demo_only": False,
+                                          "review_status": "verified", "effective_from": date(2020, 1, 1),
+                                          "reviewed_through": date(2026, 12, 15)})
+    assert not Scope(state="IN-TN").allows(source)
+    assert Scope(edition=source.edition).allows(source)
+    assessment = Scope(mode="project_assessment", state="IN-TN", edition=source.edition, as_of=date(2026, 12, 15))
+    assert not assessment.allows(source)
+
+
 def test_dense_failure_falls_back_to_scoped_keyword_search(corpus, monkeypatch):
     index, snapshot, _, _, encoder = corpus
 
@@ -136,6 +229,69 @@ def test_rank_metrics_and_fusion():
         ("a", pytest.approx(1 / 61 + 1 / 62)),
         ("b", pytest.approx(1 / 62 + 1 / 61)),
     ]
+
+
+def test_held_out_evaluation_scores_cross_document_pages_and_checks_scope(corpus):
+    index, snapshot, _, _, encoder = corpus
+    search = Search(snapshot, index.client, encoder)
+    labels = [
+        {"id": "multi", "track": "cross_document", "query": "planning permission and apartment registration",
+         "scope": {"state": "IN-TN"}, "evidence": [{"edition": "demo-building", "page": 1},
+                                                   {"edition": "demo-legal", "page": 1}]},
+        {"id": "gap", "track": "evidence_gap", "query": "planning permission", "evidence": [],
+         "scope": {"state": "IN-TN", "mode": "project_assessment", "as_of": "2026-12-15"},
+         "expected_status": "abstain", "reason": "missing_reviewed_sources"},
+    ]
+    summary, rankings, dispositions = evaluate_held_out(labels, search, {"E3": "fused"})
+    assert rankings[0]["scores"]["recall"] == rankings[0]["scores"]["all_evidence"] == 1
+    assert {"demo-building#page=1", "demo-legal#page=1"} <= set(rankings[0]["top_units"])
+    assert dispositions[0]["actual_status"] == "no_eligible_evidence"
+    assert summary["disposition_checks"]["evidence_gap"] == {"passed": 1, "total": 1}
+
+
+def test_held_out_evaluation_counts_alternate_citations_once():
+    expected = {"a#page=3", "b#page=5"}
+    aliases = {"a#page=9": "a#page=3"}
+    scores = score_pages(["a#page=9", "a#page=3"], expected, aliases)
+    assert scores["recall"] == 0.5 and scores["all_evidence"] == 0
+    scores = score_pages(["a#page=9", "b#page=5"], expected, aliases)
+    assert scores["recall"] == scores["all_evidence"] == 1
+
+
+def test_local_model_source_allowlist_applies_to_planning_and_workers(corpus):
+    index, snapshot, _, _, encoder = corpus
+    for edition, source in snapshot.sources.items():
+        snapshot.sources[edition] = source.model_copy(update={"demo_only": False})
+    search = Search(snapshot, index.client, encoder)
+    question = "What apartment registration is needed?"
+    scope = Scope(state="IN-TN")
+
+    approved = build_graph(search, FixtureReasoner(), local_model_editions={"demo-legal"})
+    result = approved.invoke(run_input(question, scope))["report"]
+    assert result["status"] == "complete"
+    assert {citation["edition"] for finding in result["findings"] for citation in finding["citations"]} == {"demo-legal"}
+
+    restricted = build_graph(search, FixtureReasoner())
+    assert restricted.invoke(run_input(question, scope))["report"]["status"] == "abstained"
+    other_edition = Scope(state="IN-TN", edition="demo-building")
+    assert approved.invoke(run_input(question, other_edition))["report"]["status"] == "abstained"
+
+
+def test_planner_dispatches_one_eligible_worker_per_domain(corpus, monkeypatch):
+    index, snapshot, _, _, encoder = corpus
+    reasoner = FixtureReasoner()
+
+    def overlapping_plan(question, scope, *, workers):
+        assert set(workers) == {"legal"}
+        return Plan(tasks=[Task(worker="legal", query="Find registration"),
+                           Task(worker="legal", query="Find registration requirements"),
+                           Task(worker="building", query="Find planning permission")])
+
+    monkeypatch.setattr(reasoner, "plan", overlapping_plan)
+    graph = build_graph(Search(snapshot, index.client, encoder), reasoner, fixture=True)
+    result = graph.invoke(run_input("Find registration", Scope(edition="demo-legal")))
+    assert [task["worker"] for task in result["plan"]] == ["legal"]
+    assert result["report"]["status"] == "complete"
 
 
 @pytest.mark.parametrize(("fault", "expected", "safety_attempts"), [

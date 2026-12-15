@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from src.agents.reasoning import FixtureReasoner, GeminiReasoner
+from src.agents.reasoning import create_reasoner
 from src.agents.workflow import build_graph, run_input
 from src.config import Settings
 from src.runtime import open_index, open_search
@@ -21,18 +21,19 @@ def main():
                         default="none")
     args = parser.parse_args()
     settings = Settings()
-    if not args.fixture and (not settings.llm_model or not settings.google_api_key):
-        parser.error("Set LLM_MODEL and GOOGLE_API_KEY, or use --fixture")
     if args.fault != "none" and not (args.fixture and settings.allow_faults):
         parser.error("Fault scenarios require --fixture, APP_ENV=demo and FAULT_LAB_ENABLED=true")
+    try:
+        reasoner = create_reasoner(settings, fixture=args.fixture)
+    except ValueError as error:
+        parser.error(str(error))
     index = open_index(settings)
     try:
         search = open_search(index, settings, fixture=args.fixture)
-        reasoner = (FixtureReasoner() if args.fixture else
-                    GeminiReasoner(settings.llm_model, settings.google_api_key.get_secret_value()))
         with SqliteSaver.from_conn_string(str(settings.data_dir / "runs.sqlite3")) as checkpointer:
             graph = build_graph(search, reasoner, fixture=args.fixture,
-                                checkpointer=checkpointer, allow_faults=settings.allow_faults)
+                                checkpointer=checkpointer, allow_faults=settings.allow_faults,
+                                local_model_editions=settings.local_model_editions)
             scope = Scope(edition=args.edition, state=args.state)
             thread = {"configurable": {"thread_id": uuid4().hex}, "recursion_limit": 24}
             for step in graph.stream(run_input(args.query, scope, args.fault), thread, stream_mode="updates"):

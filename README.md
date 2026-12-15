@@ -38,9 +38,26 @@ To open the demo in the browser, start the API using the same fixture environmen
 
 Open the Fault Injection Lab and choose a scenario. The Research assistant, Document library and Retrieval playground use the same active snapshot. The Evaluation page reads benchmark artifacts in `results/`.
 
+## Run live source lookup with local Qwen
+
+Start your existing Ollama container and confirm the installed model tag with `docker exec <container> ollama list`. The host app uses Ollama's local chat API and validates the planner, worker and judge responses against the workflow schemas. [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+
+With the official PDF snapshot running on Qdrant, use these settings in PowerShell or put the corresponding assignments in `.env`.
+
+```powershell
+$env:QDRANT_URL = "http://127.0.0.1:6333"
+$env:LLM_PROVIDER = "ollama"
+$env:LLM_MODEL = "qwen3.5:9b-q4_K_M"
+$env:OLLAMA_URL = "http://127.0.0.1:11434"
+$env:OLLAMA_SOURCE_EDITIONS = '["rera-2016-central"]'
+.\.venv\Scripts\python.exe -m scripts.research --edition rera-2016-central --query "What does Section 13(1) of the original central RERA Act say about advances before a registered sale agreement?"
+```
+
+`OLLAMA_SOURCE_EDITIONS` is a JSON list of edition IDs allowed for local generation. Existing `allow_model` permissions still apply. Project assessments require source review and effective-date coverage. To use the configured model in Streamlit, start the API and Streamlit with the commands above and select **Run agents** in the **Research assistant**. The model tag appears beside the run control.
+
 ## Index and search official PDFs
 
-Use a fresh PowerShell terminal for the official corpus. The source register includes the original Tamil Nadu building rules, a Tamil Nadu RERA amendment and the original Gazette edition of the central RERA Act. The three PDFs are checksum-pinned for local lookup. They remain pending applicability review.
+Use a fresh PowerShell terminal for the official corpus. The source register includes the original Tamil Nadu building rules, selected 2026 amendments, the central RERA Act, the original Tamil Nadu RERA Rules and the indexed Rule 36 amendment. The CMDA Second Master Plan volume and the Model Building Bye-Laws are available by selecting their editions. The PDFs are checksum-pinned for local lookup and remain pending applicability review.
 
 ```powershell
 python -m uv sync --python 3.11 --extra dev --extra ui --extra models
@@ -55,6 +72,64 @@ $env:DATA_DIR = "data/processed"
 
 The citation for Rule 4 opens PDF page 14, printed Gazette page 12. Start the API again to load a newly published snapshot. For a single-process offline setup, Qdrant can also run embedded when `QDRANT_URL` is unset. Use a different `DATA_DIR` for each embedded corpus and stop the API before running an embedded ingestion or CLI search against its data directory.
 
+### Source intake
+
+The expanded local snapshot contains **1,963 passages from 34 PDF editions**. The refresh reuses passages and embeddings where the source metadata, model and chunking strategy match the active snapshot. Ten pages produced OCR text that awaits review, and two pages had no usable text.
+
+- The uploaded 2017 Tamil Nadu RERA Gazette and CMDA development regulations matched their official files byte for byte. Choose edition `tn-rera-2017-original` for the original state rules or `cmda-second-master-plan-volume-ii-may-2013` for the older Chennai volume.
+- The manifest links selected 2020–2026 Gazette amendments to the 2019 building rules. The notices are searchable by edition. See the provision history for changes with verified dates and page citations.
+- The Model Building Bye-Laws use the official NITI for States copy so links match its PDF pagination. Choose `mbbl-2016-model` for these model provisions. The app displays source locators for this reference edition.
+- The Planning Act intake includes the CMDA compilation and the 2025 and 2026 amendment publications with their commencement notices.
+
+### Planning Act and Chennai inspection sources
+
+| Source | How to use it |
+| --- | --- |
+| [Tamil Nadu Town and Country Planning Act, 1971](https://www.cmdachennai.gov.in/pdfs/tntcp_act.pdf) | Select `tn-town-country-planning-act-cmda` for the supplied CMDA compilation. Search section numbers directly, including Section 9-C and Section 49. Review later amendments alongside this edition. |
+| [Act 38 of 2025](https://www.stationeryprinting.tn.gov.in/extraordinary/2025/263_Ex_IV_2_2025.pdf#page=31) and [Single Window Portal and commencement notification](https://www.stationeryprinting.tn.gov.in/extraordinary/2025/667_Ex_II_2_2025.pdf#page=1) | The Gazette appoints 28 October 2025 as the commencement date and identifies the [official Single Window Portal](https://onlineppa.tn.gov.in/SWP-web/login). The amendment edition indexes PDF pages 31–34. |
+| [Act 14 of 2026](https://www.stationeryprinting.tn.gov.in/extraordinary/2026/397_Ex_IV_2_2026.pdf#page=2) and [commencement notice](https://www.stationeryprinting.tn.gov.in/extraordinary/2026/476_Ex_II_2_2026.pdf#page=1) | Search the distinct amendment and commencement editions. Only the relevant original PDF page of Gazette 397 is indexed. The commencement notice appoints 5 November 2026. |
+| [Planning permission site inspection procedure](https://www.cmdachennai.gov.in/pdfs/BRAP/APU-Site-Inspection-Procedure.pdf) and [checklist](https://www.cmdachennai.gov.in/pdfs/BRAP/APU-Site-Inspection-Checklist.pdf) | Select a BRAP 2019 reference edition for inspection steps or the inspection form. Office Order 13/2019 records their publication. |
+| [Progress and completion certificate inspection procedure](https://www.cmdachennai.gov.in/pdfs/BRAP/EC-CC-Inspection-Procedure.pdf) and [completion checklist](https://www.cmdachennai.gov.in/pdfs/BRAP/EC-CC-Inspection-Checklist.pdf) | Select the relevant BRAP reference edition for its inspection stages or checklist. The [completion norms](https://www.tnurbantree.tn.gov.in/wp-content/uploads/sites/110/2020/01/Com-Buldg-Deve-Rule-2019.pdf#page=213) are already in Annexure XXIII of the indexed 2019 rules. |
+| [Risk classification table](https://www.cmdachennai.gov.in/pdfs/BRAP/APU-RiskBasedClassification.pdf) and [G.O. 86/2019](https://www.cmdachennai.gov.in/pdfs/BRAP/go86-2019.pdf) | Select these editions for the BRAP 2019 risk categories and inspection delegation. |
+| [CMDA Online PPA site inspection SOP](https://www.cmdachennai.gov.in/pdfs/SOP-SiteInspection-PPA.pdf) | Select `cmda-online-ppa-site-inspection-sop` for scheduling, the inspection form, photographs and geotagging. |
+| [CMDA Online PPA construction-stage SOP](https://www.cmdachennai.gov.in/pdfs/SOP-StagesofBuilding-PPA.pdf) | Select `cmda-online-ppa-construction-stage-sop` for the published commencement, plinth and last-storey intimation workflow. Its 12 m threshold reflects the original rule. |
+| [CMDA Online PPA document checklist](https://www.cmdachennai.gov.in/pdfs/CheckListOnlinePPA.pdf) | Select `cmda-online-ppa-document-checklist` for the published high-rise and non-high-rise application upload checklist. |
+| [Greater Chennai Corporation Town Planning SOP](https://chennaicorporation.gov.in/gcc/SOP/Town%20planning_SOP.pdf) | Select `gcc-town-planning-permit-sop` for the Corporation's planning permission and building permit workflow. Section 6.6 gives separate instructions for applicants who already hold CMDA planning permission. |
+
+The CMDA-hosted copy of the 2019 building rules matches the 216 statutory pages already indexed. The Completion Certificate Norms PDF repeats six pages of that edition. The source register retains the existing citation pagination for both. The BRAP materials, CMDA Online PPA documents and Greater Chennai Corporation SOP are available as named reference editions. The current CMDA risk-based delegation and completion-certificate workflow on the Single Window Portal still require confirmation. [CMDA Online PPA source listing](https://cmdachennai.gov.in/onlineppa.html)
+
+**Provision history** now includes Section 49(1)'s electronic filing wording and the before-and-after text summaries for the Section 47-A(2) proviso. Compare 4 and 5 November 2026 to see the change to the wetland-specific concurrence proviso in that subsection. Section 47-A(3) is outside that comparison. [2025 text](https://www.stationeryprinting.tn.gov.in/extraordinary/2025/263_Ex_IV_2_2025.pdf#page=33) · [2026 amendment](https://www.stationeryprinting.tn.gov.in/extraordinary/2026/397_Ex_IV_2_2026.pdf#page=2)
+
+### Look up a provision by date
+
+Open **Provision history** in Streamlit and select an as-of date. The same lookup is available by CLI or at `GET /v1/provisions/tn-rera-rule-36-1?as_of=2026-11-06`.
+
+```powershell
+$env:QDRANT_URL = "http://localhost:6333"
+.\.venv\Scripts\python.exe -m scripts.provision --id tn-rera-rule-36-1 --as-of 2026-11-05
+.\.venv\Scripts\python.exe -m scripts.provision --id tn-rera-rule-36-1 --as-of 2026-11-06
+```
+
+The tracked table has four rows before 6 November 2026 and three from that date. The remaining rows and proviso are preserved. The timeline records the 2017 express commencement and uses the 2026 Gazette publication date as the basis for the deletion. The Gazette gives no separate commencement date. [Original Rule 36 table](https://stationeryprinting.tn.gov.in/extraordinary/2017/188_Ex_III_1a.pdf#page=13) · [Amending Gazette](https://www.stationeryprinting.tn.gov.in/extraordinary/2026/481_Ex_III_1a_2026.pdf#page=1) · [Supreme Court discussion of publication](https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117)
+
+The curated histories are in [provisions.json](data/manifests/provisions.json). Lookups check source editions and PDF pages against the active snapshot. If evidence or a date cannot be verified, or the request falls outside the recorded history, the app explains why it cannot select a version. Project assessments continue to use the separate corpus review rules.
+
+### Tamil Nadu building-rule histories
+
+The following building-rule provisions are available for as-of lookup. Dates use Gazette publication for the recorded changes, with the publication basis linked in the app. The surrounding rules and annexures remain available through source lookup.
+
+| Gazette | Tracked provision | Earlier text covered |
+| --- | --- | --- |
+| [285](https://www.stationeryprinting.tn.gov.in/extraordinary/2026/285_Ex_III_1a_2026.pdf) | Rule 39(25), Chennai high-rise approval route | [2023 substitution](https://www.stationeryprinting.tn.gov.in/extraordinary/2023/247_Ex_III_1a_2023.pdf), which is the start of this tracked history |
+| [300](https://www.stationeryprinting.tn.gov.in/extraordinary/2026/300_Ex_III_1a_2026.pdf) | Rule 47(8), public-purpose reservation in layouts | 2019 text and the [2020 change to transfer recipients](https://www.stationeryprinting.tn.gov.in/extraordinary/2020/41_Ex_III_1a.pdf#page=7) |
+| [441](https://www.stationeryprinting.tn.gov.in/extraordinary/2026/441_Ex_III_1a_2026.pdf) | Rule 2(105-D), definition of a third party | Begins with the October 2026 insertion |
+| [460](https://www.stationeryprinting.tn.gov.in/extraordinary/2026/460_Ex_III_1a_2026.pdf) | Rule 2(58), high-rise height threshold | [Original 2019 definition](https://www.tnurbantree.tn.gov.in/wp-content/uploads/sites/110/2020/01/Com-Buldg-Deve-Rule-2019.pdf#page=9) |
+| [513](https://www.stationeryprinting.tn.gov.in/extraordinary/2026/513_Ex_III_1a_2026.pdf) | Rule 2(105-B), self-certified building definition | [2024 insertion](https://www.stationeryprinting.tn.gov.in/extraordinary/2024/237_Ex_III_1a_2024.pdf) and [2025 substitution](https://www.stationeryprinting.tn.gov.in/extraordinary/2025/459_Ex_III_1a_2025.pdf) |
+| [100](https://www.stationeryprinting.tn.gov.in/extraordinary/2024/100_Ex_III_1a_2024.pdf#page=1) | Rule 9(2), construction progress checks. Gazette 100 changes the non-high-rise threshold from above 12 m to above 14 m, with plinth and last-storey stages. | [Original rule](https://www.tnurbantree.tn.gov.in/wp-content/uploads/sites/110/2020/01/Com-Buldg-Deve-Rule-2019.pdf#page=21) |
+| [100](https://www.stationeryprinting.tn.gov.in/extraordinary/2024/100_Ex_III_1a_2024.pdf#page=1), [101](https://www.stationeryprinting.tn.gov.in/extraordinary/2024/101_Ex_III_1a_2024.pdf#page=1) and [210](https://www.stationeryprinting.tn.gov.in/extraordinary/2024/210_Ex_III_1a_2024.pdf#page=1) | Rule 20(1), completion certificate requirement. The two March notices change the residential thresholds. The June notice adds a commercial-building exception. | [Original filing and exceptions](https://www.tnurbantree.tn.gov.in/wp-content/uploads/sites/110/2020/01/Com-Buldg-Deve-Rule-2019.pdf#page=26) |
+
+The remaining changes include third-party procedure and Annexure XXVIII in Gazette 441, the other definitions and building parameters in Gazette 460, and Rule 6(1-A) and Annexure XXVI in Gazette 513.
+
 Install English Tesseract language data and set `TESSDATA_PREFIX` to its directory if scanned-page diagnostics are needed. OCR pages are reported for review before their content can enter a snapshot.
 
 ### Evaluate retrieval
@@ -63,18 +138,47 @@ Install English Tesseract language data and set `TESSDATA_PREFIX` to its directo
 .\.venv\Scripts\python.exe -m scripts.evaluate_retrieval --out results/pilot
 ```
 
-This command compares BM25+, dense retrieval, fusion, dense reranking and hybrid reranking. It saves per-question rankings, stage timings and a JSON summary with the model and corpus identity. The ten development questions cover three provisions in the same original edition. Use the results to catch regressions in that lookup path. A broader reviewed and held-out benchmark is a separate milestone.
+This command compares BM25+, dense retrieval, fusion, dense reranking and hybrid reranking. It saves per-question rankings, stage timings and a JSON summary with the model and corpus identity. The 18 development questions cover the original building rules, three 2024 Gazette amendments and four CMDA or Greater Chennai Corporation publications.
 
-In the local three-source run, the indexes held 498 passages. Fusion scored 0.80 Recall@5 and 0.726 NDCG@5. Adding the cross-encoder yielded 0.90 Recall@5 and 0.863 NDCG@5.
+On the 34-edition snapshot, hybrid search returned the labelled page in the top five for 16 of 18 questions. Cross-encoder reranking increased that to 17 of 18 and raised NDCG@5 from 0.827 to 0.896. All eight new source-lookup questions hit the top five with reranking. The broad Rule 4 paraphrase `TN-02` still missed. This run specifies a source edition for each question. Local results are under `results/inspection-source-evaluation/`.
+
+On the original ten questions, the local three-source index held 498 passages. Fusion scored 0.80 Recall@5 and 0.726 NDCG@5. Adding the cross-encoder yielded 0.90 Recall@5 and 0.863 NDCG@5.
 
 - The broad authorization paraphrase missed Rule 4 before reranking. Improve candidate generation for that question family and test against new paraphrases.
 - The question about planning permission outside the Chennai Metropolitan Area ranked Annexure XIX ahead of the relevant Rule 5. This case needs a ranking improvement.
 
 The measured run is under `results/pilot-three-sources/` in the local workspace.
 
+#### Run the held-out benchmark locally
+
+Use the official PDF snapshot and the locally cached BGE models. This benchmark runs without a Gemini API key.
+
+```powershell
+$env:QDRANT_URL = "http://localhost:6333"
+$env:DATA_DIR = "data/processed"
+.\.venv\Scripts\python.exe -m scripts.evaluate_retrieval --dataset data/evaluation/held_out.jsonl --out results/held-out
+```
+
+For a faster run that measures BM25+, embeddings and fusion, add `--no-rerank` and use a different output directory. Open **Evaluation** in Streamlit or read `summary.json` for aggregate scores, `rankings.jsonl` for per-question citation rankings, and `dispositions.jsonl` for date and source eligibility checks.
+
+[held_out.jsonl](data/evaluation/held_out.jsonl) contains 34 cases labelled against snapshot `c6f3e37d40248555a35f1e83`. Its evidence references use the edition IDs in the [pilot source register](data/manifests/pilot.json) and one-based PDF page numbers. Each expected answer is scoped to the cited text and the date, where provided.
+
+| Cases | Input | Expected result |
+| --- | --- | --- |
+| 16 cross-document retrieval | Question and state | Find the required evidence pages across eligible editions. Three questions require evidence from two editions. |
+| 4 named Chennai references | Question and explicitly named edition | Find the relevant page in the selected CMDA or GCC reference. |
+| 8 date-sensitive answers | Provision ID and as-of date | Select the correct version and cite supporting pages. Each pair spans a change date. |
+| 6 evidence gaps | Project question and assessment scope, or provision ID and date | Explain the missing evidence or report the date outside the verified history. |
+
+The runner sends `query` and `scope` to retrieval, and `provision_id` and `as_of` to the provision history lookup. Ranking comparisons disable exact-clause promotion and score the first five distinct edition-page citations. `all_evidence` measures how often those five citations cover every required source page or its listed equivalent. Date checks compare the expected version start and required citations. Evidence-gap checks measure whether project assessment rejects the scope because it has zero eligible sources. Generated answer quality and model-judged abstention require a separate evaluation.
+
+The dataset has been checked against the active snapshot and the original PDFs. It shares no labelled edition-page pairs with the development set.
+
+In the local run, cross-document Recall@5 rose from **0.750** with fusion to **0.938** with reranking. Reranking covered every required page for 15 of 16 cross-document questions and all four named-source questions. All nine provision-history checks passed, and the source guard blocked all five unsupported assessments. The reviewed results in `results/held-out-reviewed/` reuse the original rankings with the Form I page accepted as equivalent evidence for `HO-09`. The remaining cross-document miss, `HO-12`, asks for late-possession interest under the central Act and its rate under the state rules.
+
 ### Current coverage
 
 - Original-edition lookup uses BGE embeddings, Qdrant, BM25+, reciprocal rank fusion and a BGE cross-encoder. BM25+ uses the same keyword retrieval pattern and preserves positive scores for matches in the small fixture corpus.
 - Source review and effective dates currently apply at the document-version level. Provision-level amendment reconciliation, table extraction and a reviewed project-assessment corpus are pending. The pilot manifest returns no eligible passages for a current-law assessment.
-- The Gemini adapter requires `GOOGLE_API_KEY`, `LLM_MODEL` and explicitly model-approved evidence. Synthetic fixtures exercise all six workflow stages without credentials. The checked-in official sources have external model use disabled pending review.
+- Ollama supports local generation with `LLM_PROVIDER=ollama`, an installed model tag and approved local source editions. Gemini uses `LLM_PROVIDER=gemini`, `GOOGLE_API_KEY`, `LLM_MODEL` and model-approved evidence. Synthetic fixtures exercise all six workflow stages without credentials. The checked-in official sources have external model use disabled pending review.
 - The local app serves synchronous runs with persisted LangGraph history and a completed timeline. Asynchronous jobs, live event streaming to Streamlit, human clarification and offline agent benchmarking are later milestones.

@@ -12,7 +12,7 @@ class Page:
     text: str
 
 
-def parse_pdf(path: Path) -> tuple[list[Page], list[str]]:
+def parse_pdf(path: Path, pdf_pages: tuple[int, int] | None = None) -> tuple[list[Page], list[str]]:
     if path.stat().st_size > 50 * 1024 * 1024:
         raise ValueError(f"{path.name} exceeds 50 MiB")
     pages = []
@@ -20,8 +20,12 @@ def parse_pdf(path: Path) -> tuple[list[Page], list[str]]:
     with pymupdf.open(path) as document:
         if not document.is_pdf or document.needs_pass or len(document) > 1500:
             raise ValueError(f"{path.name} must be an unencrypted PDF of at most 1500 pages")
+        first, last = pdf_pages or (1, len(document))
+        if not 1 <= first <= last <= len(document):
+            raise ValueError(f"Page range {first}–{last} is outside {path.name}")
         has_labels = bool(document.get_page_labels())
-        for page in document:
+        for index in range(first - 1, last):
+            page = document[index]
             number = page.number + 1
             text = page.get_text(sort=True)
             if len(text.strip()) < 30 and page.get_images():
@@ -41,7 +45,7 @@ def parse_pdf(path: Path) -> tuple[list[Page], list[str]]:
             if not printed:
                 header = re.search(r"\b(\d+)\s+TAMIL NADU GOVERNMENT GAZETTE|"
                                    r"TAMIL NADU GOVERNMENT GAZETTE(?: EXTRAORDINARY)?\s+(\d+)\b",
-                                   "\n".join(text.splitlines()[:4]))
+                                   "\n".join(text.splitlines()[:4]), re.IGNORECASE)
                 if header:
                     printed = header.group(1) or header.group(2)
             pages.append(Page(number, printed, text))

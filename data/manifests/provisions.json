@@ -1,0 +1,532 @@
+[
+  {
+    "id": "tn-rera-rule-36-1",
+    "label": "Tamil Nadu RERA Rules — Rule 36(1)",
+    "state": "IN-TN",
+    "scope_note": "Compounding table and proviso under Rule 36(1), based on the recorded Gazette sources.",
+    "checked_through": "2026-12-15",
+    "commencement": {
+      "on": "2017-06-22",
+      "basis": "express_commencement",
+      "reference": {
+        "edition": "tn-rera-2017-original",
+        "sha256": "ae2e6986956d345bf9d5de5ce2e0f4ab20d1938f493d75ec3a536c90b45286af",
+        "page": 1
+      }
+    },
+    "base_table": {
+      "edition": "tn-rera-2017-original",
+      "sha256": "ae2e6986956d345bf9d5de5ce2e0f4ab20d1938f493d75ec3a536c90b45286af",
+      "page": 13
+    },
+    "rows": [
+      {
+        "id": "section-59-2",
+        "offence": "Imprisonment under section 59(2)",
+        "maximum": "Up to 10% of the estimated real estate project cost"
+      },
+      {
+        "id": "section-64",
+        "offence": "Imprisonment under section 64",
+        "maximum": "Up to 10% of the estimated real estate project cost"
+      },
+      {
+        "id": "section-66",
+        "offence": "Imprisonment under section 66",
+        "maximum": "Up to 10% of the estimated cost of the applicable plot, apartment or building whose sale or purchase was facilitated"
+      },
+      {
+        "id": "section-68",
+        "offence": "Imprisonment under section 68",
+        "maximum": "Up to 10% of the estimated cost of the applicable plot, apartment or building"
+      }
+    ],
+    "proviso": "The Government may amend the rates in the table by notification.",
+    "amendments": [
+      {
+        "remove_rows": [
+          "section-68"
+        ],
+        "effective": {
+          "on": "2026-11-06",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tn-rera-2026-rule36-amendment",
+            "sha256": "40ccc5efc51ffbf84ab560ee86381d589992562c2679e1944fda416791b7a506",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        }
+      }
+    ]
+  },
+  {
+    "id": "tncdbr-rule-2-58",
+    "label": "Building Rules 2(58) · High-rise definition",
+    "state": "IN-TN",
+    "scope_note": "Height threshold in Rule 2(58) only. Site-specific planning parameters and separate definitions require their own review.",
+    "checked_through": "2026-12-15",
+    "versions": [
+      {
+        "effective": {
+          "on": "2019-02-04",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 9
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "The original definition classifies a building as high-rise when its height exceeds 18.30 m.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 4
+          }
+        ]
+      },
+      {
+        "effective": {
+          "on": "2026-10-26",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2026-460",
+            "sha256": "3273a6d6b0a0a3ef9bfe0d2deb4bc1b80e44d63cdb50d812d55fe34de206f722",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "The amendment changes the Rule 2(58) height threshold to over 19.50 m.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 9
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tncdbr-rule-39-25",
+    "label": "Building Rules 39(25) · Chennai high-rise scrutiny",
+    "state": "IN-TN",
+    "scope_note": "Approval route for Chennai Metropolitan Area only. The recorded history starts with the 2023 substitution. The Gazette pages list the panel members.",
+    "checked_through": "2026-12-15",
+    "versions": [
+      {
+        "effective": {
+          "on": "2023-07-03",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2023-247",
+            "sha256": "4423b415072917a36b8694c1e9a7fbae35e69b2b8f7b3aaef53707b2148bfa85",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "The panel scrutinises the plans and forwards its recommendation to the Government for approval. The plans incorporate changes recommended by the panel and approved by the Government.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-amendment-2023-247",
+            "sha256": "4423b415072917a36b8694c1e9a7fbae35e69b2b8f7b3aaef53707b2148bfa85",
+            "page": 2
+          }
+        ]
+      },
+      {
+        "effective": {
+          "on": "2026-06-15",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2026-285",
+            "sha256": "984886b9a950863cab29a145157716f996a2b5b813b59c0341a5f8ee50502bf0",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "A panel scrutinises the plans for approval by the planning authority. The plans incorporate any panel recommendations for alterations, after which CMDA grants or refuses planning permission.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-amendment-2026-285",
+            "sha256": "984886b9a950863cab29a145157716f996a2b5b813b59c0341a5f8ee50502bf0",
+            "page": 2
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tncdbr-rule-47-8",
+    "label": "Building Rules 47(8) · Public-purpose layout reservation",
+    "state": "IN-TN",
+    "scope_note": "Additional public-purpose reservation and transfer under Rule 47(8) only. Other layout reservations and approvals are outside this history.",
+    "checked_through": "2026-12-15",
+    "versions": [
+      {
+        "effective": {
+          "on": "2019-02-04",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 62
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "The rule reserves an additional 1% of the layout area for public purposes, excluding roads. It allocates 0.5% to the local body and 0.5% to TANGEDCO through a registered gift deed before layout sanction.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 4
+          }
+        ]
+      },
+      {
+        "effective": {
+          "on": "2020-01-31",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2020-41",
+            "sha256": "00b611c392fcc457e321bb42ca948c2227fcf6ed9602e94b9a509fcc181d769e",
+            "page": 7
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "The additional 1% reservation remains. The first 0.5% goes to the local body. The second 0.5% may go to TANGEDCO or the local body. The transfer is by registered gift deed before layout sanction.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 62
+          },
+          {
+            "edition": "tncdbr-amendment-2020-41",
+            "sha256": "00b611c392fcc457e321bb42ca948c2227fcf6ed9602e94b9a509fcc181d769e",
+            "page": 1
+          }
+        ]
+      },
+      {
+        "effective": {
+          "on": "2026-06-30",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2026-300",
+            "sha256": "628e8f06db4bc169595b2283e3aeff73d4b7dee95d561b7e3ff016c30435da44",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "The additional 1% reservation remains, with the earlier transfer provisions. For industrial layouts or estates developed by a government department or agency, including joint ventures, the new proviso exempts transfer of the local body's 0.5% share. The applicant still reserves and maintains that area.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 62
+          },
+          {
+            "edition": "tncdbr-amendment-2020-41",
+            "sha256": "00b611c392fcc457e321bb42ca948c2227fcf6ed9602e94b9a509fcc181d769e",
+            "page": 7
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tncdbr-rule-2-105-d",
+    "label": "Building Rules 2(105-D) · Third-party definition",
+    "state": "IN-TN",
+    "scope_note": "Definition of third party only. The certification procedure and eligibility criteria are separate provisions.",
+    "checked_through": "2026-12-15",
+    "versions": [
+      {
+        "effective": {
+          "on": "2026-10-09",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2026-441",
+            "sha256": "a4ab6896f41d42331ec891a7bab0ae066711753c9151a8d20fb02320713d5ccd",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "For this definition, a third party is either an architect registered with the Council of Architecture or a Grade I registered engineer registered on the state's Single Window Portal for Planning Permission."
+      }
+    ]
+  },
+  {
+    "id": "tncdbr-rule-2-105-b",
+    "label": "Building Rules 2(105-B) · Self-certified building definition",
+    "state": "IN-TN",
+    "scope_note": "Definition history only. Rule 6 and the eligibility and planning parameters of Annexures XXVI and XXVII depend on separate provisions.",
+    "checked_through": "2026-12-15",
+    "versions": [
+      {
+        "effective": {
+          "on": "2024-07-22",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2024-237",
+            "sha256": "99d83d16ebf917d804874176a68ea948e4bca98c0bca84d598532e5fc020b2a7",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "Residential buildings could qualify under this definition with a plot up to 2,500 sq ft, built-up area up to 3,500 sq ft and up to two dwelling units. The definition covered ground floor or ground plus one floor, with a height limit of 7 m."
+      },
+      {
+        "effective": {
+          "on": "2025-08-11",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2025-459",
+            "sha256": "3831f6a6c6cf6cb8c5d79ccc16c671a038da21a74c4d377cc6d20e66c09b5bb7",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "The residential definition kept the 2,500 sq ft plot limit and two dwelling units. It used an FSI area limit of 3,500 sq ft and allowed ground plus one floor or stilt plus two floors, with a height limit of 10 m."
+      },
+      {
+        "effective": {
+          "on": "2026-12-03",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2026-513",
+            "sha256": "7578c9ec14d2997d7f8e8fbb24354e3f39b7bb17c6619839631fdb05689e11c1",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "Residential buildings have limits of 2,500 sq ft plot area, 5,000 sq ft FSI area and six dwelling units. The definition permits ground plus two floors or stilt plus three, up to 14 m. It also includes commercial buildings with a plot up to 2,000 sq ft and FSI area up to 1,500 sq ft, with ground floor only or stilt plus one floor, up to 7 m."
+      }
+    ]
+  },
+  {
+    "id": "tncdbr-rule-9-2",
+    "label": "Building Rules 9(2) · Construction progress checks",
+    "state": "IN-TN",
+    "scope_note": "Recorded text of Rule 9(2) for non-high-rise buildings. Check the applicable high-rise definition and local filing procedure separately.",
+    "checked_through": "2026-12-15",
+    "versions": [
+      {
+        "effective": {
+          "on": "2019-02-04",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 21
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "For non-high-rise buildings above 12 m, the minimum stages for recording progress, checking and issuing a continuance certificate are plinth and last storey.",
+        "supporting_pages": []
+      },
+      {
+        "effective": {
+          "on": "2024-03-11",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2024-100",
+            "sha256": "d389bc52e6a782c83906253a87901c660c58dbc54a80c0ae3007cfa8158973e2",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "For non-high-rise buildings above 14 m, the minimum stages for recording progress, checking and issuing a continuance certificate are plinth and last storey.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 21
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tncdbr-rule-20-1",
+    "label": "Building Rules 20(1) · Completion certificate requirement",
+    "state": "IN-TN",
+    "scope_note": "Recorded wording of Rule 20(1). Scheme-specific exemptions, local filings and application to a particular project require separate review.",
+    "checked_through": "2026-12-15",
+    "versions": [
+      {
+        "effective": {
+          "on": "2019-02-04",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 26
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "Covered buildings require a completion certificate from the planning-permit authority before service connections. The exception wording covers industrial buildings and residential buildings up to 12 m in height with the limit expressed as 3 dwelling units or 750 sq m.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 27
+          }
+        ]
+      },
+      {
+        "effective": {
+          "on": "2024-03-11",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2024-101",
+            "sha256": "987cf661cef6321b7abbafddd1dd09985865b41dc3670afee6863dc98b6a8c17",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "Covered buildings require a completion certificate from the planning-permit authority before service connections. The March notices revise the residential exception to buildings up to 14 m in height, with the limit expressed as 8 dwelling units or 750 sq m. The industrial exception remains in the wording.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-amendment-2024-100",
+            "sha256": "d389bc52e6a782c83906253a87901c660c58dbc54a80c0ae3007cfa8158973e2",
+            "page": 1
+          },
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 26
+          },
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 27
+          }
+        ]
+      },
+      {
+        "effective": {
+          "on": "2024-06-28",
+          "basis": "gazette_publication",
+          "reference": {
+            "edition": "tncdbr-amendment-2024-210",
+            "sha256": "911629af9cffb6e2ad955b3151f2ff781166b786f0c0664c7b2bf00e4f8f10bd",
+            "page": 1
+          },
+          "authority_url": "https://api.sci.gov.in/supremecourt/2020/1226/1226_2020_33_1501_24054_Judgement_23-Sep-2020.pdf#page=117"
+        },
+        "summary": "Covered buildings require a completion certificate from the planning-permit authority before service connections. The June notice adds commercial buildings with built-up area up to 300 sq m and height up to 14 m to the exceptions. The residential wording remains up to 14 m with a limit of 8 dwelling units or 750 sq m. The industrial exception remains in the wording.",
+        "supporting_pages": [
+          {
+            "edition": "tncdbr-amendment-2024-100",
+            "sha256": "d389bc52e6a782c83906253a87901c660c58dbc54a80c0ae3007cfa8158973e2",
+            "page": 1
+          },
+          {
+            "edition": "tncdbr-amendment-2024-101",
+            "sha256": "987cf661cef6321b7abbafddd1dd09985865b41dc3670afee6863dc98b6a8c17",
+            "page": 1
+          },
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 26
+          },
+          {
+            "edition": "tncdbr-2019-original",
+            "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+            "page": 27
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tn-planning-section-47-a-2",
+    "label": "Planning Act Section 47-A(2) - Permission in non-planning areas",
+    "state": "IN-TN",
+    "scope_note": "Local-authority permission in non-planning areas under subsection (2). This history starts with the 2025 substitution. Other provisions, including the 2026 change to subsection (3), have their own scope.",
+    "checked_through": "2026-12-15",
+    "versions": [
+      {
+        "effective": {
+          "on": "2025-10-28",
+          "basis": "express_commencement",
+          "reference": {
+            "edition": "tn-planning-swp-and-commencement-2025",
+            "sha256": "6b006756d8609d6543ce3d5e05caed037173fac69c2396ee75524c6f79a383b9",
+            "page": 1
+          }
+        },
+        "summary": "Before granting electronic permission through the Single Window Portal, the local authority obtains the Director's prior concurrence and collects the prescribed fees. This version has a proviso requiring prior concurrence from the District Collector for wetlands.",
+        "supporting_pages": [
+          {
+            "edition": "tn-planning-amendment-act-38-2025",
+            "sha256": "6fdbf8b749a2e13f04d50a05239e4e1fd84adaf12ba6b554efd2dcf3f6340009",
+            "page": 33
+          }
+        ]
+      },
+      {
+        "effective": {
+          "on": "2026-11-05",
+          "basis": "express_commencement",
+          "reference": {
+            "edition": "tn-planning-amendment-2026-commencement",
+            "sha256": "64881235a42aa29a9f13719b97473c7822b1de151b695bcdcda66e555aa350fa",
+            "page": 1
+          }
+        },
+        "summary": "The Director's prior concurrence, prescribed fees and electronic permission through the Single Window Portal remain in subsection (2). The 2026 amendment omits the wetland-specific District Collector concurrence proviso in that subsection.",
+        "supporting_pages": [
+          {
+            "edition": "tn-planning-amendment-act-14-2026",
+            "sha256": "be8910699a427189e4f59eecfcb0376fabc4b5057a48017626a35f3c7fb510f9",
+            "page": 2
+          },
+          {
+            "edition": "tn-planning-amendment-act-38-2025",
+            "sha256": "6fdbf8b749a2e13f04d50a05239e4e1fd84adaf12ba6b554efd2dcf3f6340009",
+            "page": 33
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tn-planning-section-49-1",
+    "label": "Planning Act Section 49(1) - Application for permission",
+    "state": "IN-TN",
+    "scope_note": "The tracked version covers the electronic filing wording introduced in 2025. Review the opening exceptions and other applicable provisions for individual projects.",
+    "checked_through": "2026-12-15",
+    "versions": [
+      {
+        "effective": {
+          "on": "2025-10-28",
+          "basis": "express_commencement",
+          "reference": {
+            "edition": "tn-planning-swp-and-commencement-2025",
+            "sha256": "6b006756d8609d6543ce3d5e05caed037173fac69c2396ee75524c6f79a383b9",
+            "page": 1
+          }
+        },
+        "summary": "Subject to the exceptions in subsection (1), an application goes to the appropriate planning authority in the prescribed electronic form through the Single Window Portal referred to in Section 47-A. The application includes the prescribed documents and fee.",
+        "supporting_pages": [
+          {
+            "edition": "tn-planning-amendment-act-38-2025",
+            "sha256": "6fdbf8b749a2e13f04d50a05239e4e1fd84adaf12ba6b554efd2dcf3f6340009",
+            "page": 33
+          },
+          {
+            "edition": "tn-town-country-planning-act-cmda",
+            "sha256": "4ad02fd9f71c265b1fde32401728ec085630b427ca10441547749ed9b055fd98",
+            "page": 42
+          }
+        ]
+      }
+    ]
+  }
+]

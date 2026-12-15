@@ -37,9 +37,11 @@ class Search:
         return passages, BM25Plus([tokenize(p.search_text) for p in passages]), tokens
 
     def search(self, query: str, scope: Scope, *, use_exact: bool = True, rerank: bool = True,
-               model_allowed: bool = False, dense_ablation: bool = False) -> dict:
+               model_allowed: bool = False, dense_ablation: bool = False,
+               allowed_editions: frozenset[str] | None = None) -> dict:
         eligible = tuple(sorted(edition for edition, source in self.snapshot.sources.items()
-                               if scope.allows(source) and (not model_allowed or source.allow_model)))
+                               if (allowed_editions is None or edition in allowed_editions)
+                               and (not model_allowed or source.allow_model) and scope.allows(source)))
         timings = {}
         for key in ("dense", "sparse", "rerank"):
             timings[key] = 0.0
@@ -89,9 +91,12 @@ class Search:
                 rankings[stage] = sorted(((p, scored[p]) for p in members), key=lambda item: (-item[1], item[0]))
             timings["rerank"] = (perf_counter() - start) * 1000
         if use_exact:
-            match = re.search(r"\b(rule|section)\s+(\d+[a-z]?)\b", query, re.I)
+            match = re.search(r"\b(rule|section|regulation|clause)\s+"
+                              r"(\d+(?:\.\d+)*(?:\s*[-–]\s*[a-z]+|[a-z])?)\b", query, re.I)
             if match:
-                label = " ".join(match.groups()).casefold()
+                kind, number = match.groups()
+                number = re.sub(r"\s*[-–]\s*", "-", number)
+                label = f"{kind} {number}".casefold()
                 rankings["exact"] = [(p.id, 1.0) for p in passages if p.provision.casefold() == label]
         ranking = rankings["reranked"] or rankings["fused"]
         ordered = list(dict.fromkeys(p for p, _ in rankings["exact"] + ranking))
@@ -105,6 +110,7 @@ class Search:
             "evidence_id": identifier, "title": source.title, "edition": source.edition,
             "authority": source.authority, "state": source.state, "synthetic": source.demo_only,
             "provision": passage.provision, "review_status": source.review_status,
+            "reference_only": source.reference_only, "amends_edition": source.amends_edition,
             "spans": [{"page": span.pdf_page, "printed_page": span.printed_page,
                        "excerpt": span.text.strip() if source.allow_excerpt else None,
                        "url": f"{str(source.url).split('#', 1)[0]}#page={span.pdf_page}"}

@@ -1,3 +1,4 @@
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,8 @@ def request(method, route, body=None):
 
 def citation(item):
     st.caption(f"{item['title']} · {item['provision']} · {item['edition']}")
+    if item.get("reference_only"):
+        st.caption("Reference edition")
     for span in item["spans"]:
         label = f"PDF page {span['page']}"
         if span["printed_page"]:
@@ -55,7 +58,7 @@ def run_report(run):
 status = request("GET", "/ready")
 if status["fixture"]:
     st.info("Synthetic documents and simulated model")
-pages = ["Research assistant", "Document library", "Retrieval playground", "Evaluation"]
+pages = ["Research assistant", "Document library", "Provision history", "Retrieval playground", "Evaluation"]
 if status["demo_enabled"]:
     pages.append("Fault injection lab")
 page = st.sidebar.radio("Workspace", pages)
@@ -69,6 +72,8 @@ if page in {"Research assistant", "Retrieval playground"}:
     if st.button("Search sources", disabled=len(query.strip()) < 3):
         st.session_state["lookup"] = request("POST", "/v1/search", {"query": query, "scope": scoped})
     if page == "Research assistant" and status["generation_enabled"]:
+        if status.get("model_name"):
+            st.caption(f"{status['model_provider'].capitalize()} · {status['model_name']}")
         if st.button("Run agents", disabled=len(query.strip()) < 3):
             st.session_state["research_run"] = request("POST", "/v1/runs", {"query": query, "scope": scoped})
         if "research_run" in st.session_state:
@@ -94,6 +99,46 @@ if page in {"Research assistant", "Retrieval playground"}:
                 st.warning("No passages matched the selected scope.")
 elif page == "Document library":
     st.dataframe(request("GET", "/v1/documents"), hide_index=True)
+elif page == "Provision history":
+    histories = request("GET", "/v1/provisions")
+    if not histories:
+        st.info("This snapshot has no tracked provision histories.")
+    else:
+        history = st.selectbox("Provision", histories, format_func=lambda item: item["label"])
+        as_of = st.date_input("As-of date", value=date.fromisoformat(history["checked_through"]),
+                             key=f"provision-date-{history['id']}")
+        if as_of is None:
+            st.info("Choose a date to view the provision.")
+            st.stop()
+        report = request("GET", f"/v1/provisions/{history['id']}?as_of={as_of.isoformat()}")
+        st.caption(f"{report['scope_note']} Sources checked through {report['checked_through']}.")
+        if version := report["version"]:
+            dates = f"From {version['effective_from']}"
+            if version["effective_to_exclusive"]:
+                dates += f" until {version['effective_to_exclusive']} (exclusive)"
+            st.subheader(dates)
+            if "text" in version:
+                st.write(version["text"])
+                for source in version["citations"]:
+                    st.link_button(f"{source['title']} · PDF page {source['page']}", source["url"])
+                if version["authority_url"]:
+                    st.link_button("Publication date basis", version["authority_url"])
+            else:
+                st.table([{"Offence": row["offence"], "Maximum compounding amount": row["maximum"]}
+                          for row in version["rows"]])
+                st.write(version["proviso"])
+                st.link_button("Original table", version["base_citation"]["url"])
+                st.link_button("Original commencement", version["commencement_citation"]["url"])
+                for amendment in version["applied_amendments"]:
+                    st.write(f"Row removed on {amendment['effective_on']} · " +
+                             ", ".join(amendment["removed_rows"]))
+                    st.link_button("Amending Gazette", amendment["citation"]["url"])
+                    if amendment["authority_url"]:
+                        st.link_button("Publication date basis", amendment["authority_url"])
+        else:
+            st.warning(report["reason"])
+            if source := report.get("citation"):
+                st.link_button("Source notice", source["url"])
 elif page == "Evaluation":
     runs = sorted(Path("results").glob("*/summary.json"))
     if runs:

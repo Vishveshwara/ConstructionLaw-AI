@@ -6,7 +6,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 from pydantic import ValidationError
 
-from src.agents.contracts import Task
+from src.agents.contracts import Task, WORKER_GOALS
 from src.agents.reasoning import normalize
 from src.schemas import Scope
 
@@ -31,25 +31,40 @@ class RunState(TypedDict, total=False):
     report: dict
 
 
-def build_graph(search, reasoner, *, checkpointer=None, fixture=False, allow_faults=False):
+def build_graph(search, reasoner, *, checkpointer=None, fixture=False, allow_faults=False,
+                local_model_editions=frozenset()):
+    sources = search.snapshot.sources
+    model_editions = frozenset(edition for edition, source in sources.items()
+                               if source.demo_only == fixture
+                               and (fixture or source.allow_model or edition in local_model_editions))
+
     def plan(state: RunState):
         scope = Scope.model_validate(state["scope"])
         fault = state.get("fault", "none")
         if fault != "none" and not (fixture and allow_faults):
             raise ValueError("Fault injection is only available for the enabled synthetic demo")
-        eligible = [s for s in search.snapshot.sources.values()
-                    if scope.allows(s) and (s.demo_only if fixture else s.allow_model and not s.demo_only)]
-        if not eligible:
+        domains = {sources[edition].domain for edition in model_editions if scope.allows(sources[edition])}
+        workers = {worker: goal for worker, goal in WORKER_GOALS.items() if worker in domains}
+        if not workers:
             return {"batch": [], "gaps": {"scope": "No model-approved source matches this research scope."},
                     "status": "abstained", "events": [{"node": "planner", "status": "unsupported_scope"}]}
         try:
-            proposed = reasoner.plan(state["question"], scope)
+            proposed = reasoner.plan(state["question"], scope, workers=workers)
         except RuntimeError as error:
             return {"batch": [], "gaps": {"planner": str(error)}, "status": "abstained",
                     "events": [{"node": "planner", "status": "failed"}]}
+        selected = {}
+        gaps = {}
+        for task in proposed.tasks:
+            if task.worker in workers:
+                selected.setdefault(task.worker, task)
+            elif scope.edition is None:
+                gaps[task.worker] = "No model-approved source for this worker in the requested scope."
         tasks = [dict(task.model_dump(), task_id=f"T{number}", attempt=1, feedback="")
-                 for number, task in enumerate(proposed.tasks, 1)]
-        return {"plan": tasks, "batch": tasks, "accepted": {}, "gaps": {},
+                 for number, task in enumerate(selected.values(), 1)]
+        if not tasks and not gaps:
+            gaps["planner"] = "No supported research task was selected."
+        return {"plan": tasks, "batch": tasks, "accepted": {}, "gaps": gaps,
                 "missing_facts": proposed.missing_facts, "status": "running" if tasks else "abstained",
                 "events": [{"node": "planner", "status": "complete", "tasks": tasks}]}
 
@@ -75,9 +90,8 @@ def build_graph(search, reasoner, *, checkpointer=None, fixture=False, allow_fau
             query = f"{payload['question']} {task['query']}"
             if task["feedback"]:
                 query += f" {task['feedback']}"
-            retrieved = search.search(query, scope, model_allowed=not fixture)
-            evidence = {key: search.snapshot.passages[key].text for key in retrieved["result"]
-                        if search.snapshot.sources[search.snapshot.passages[key].edition].demo_only == fixture}
+            retrieved = search.search(query, scope, allowed_editions=model_editions)
+            evidence = {key: search.snapshot.passages[key].text for key in retrieved["result"]}
             result["passages"] = evidence
             if evidence:
                 findings = reasoner.find(payload["question"], Task.model_validate(task), evidence, task["feedback"])
