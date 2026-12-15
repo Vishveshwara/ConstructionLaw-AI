@@ -1,0 +1,45 @@
+[
+  {
+    "edition": "tncdbr-2019-original",
+    "title": "Tamil Nadu Combined Development and Building Rules, 2019",
+    "authority": "Government of Tamil Nadu",
+    "instrument": "rules",
+    "state": "IN-TN",
+    "domain": "building",
+    "url": "https://www.tnurbantree.tn.gov.in/wp-content/uploads/sites/110/2020/01/Com-Buldg-Deve-Rule-2019.pdf",
+    "file": "tncdbr-2019.pdf",
+    "sha256": "8d0fac38e51a99c7be459ee5f818d17445bd17099845709069d24a01147a2dc4",
+    "publication_date": "2019-02-04",
+    "allow_index": true,
+    "allow_excerpt": true
+  },
+  {
+    "edition": "tn-rera-2026-rule36-amendment",
+    "title": "Amendment to the Tamil Nadu Real Estate (Regulation and Development) Rules, 2017",
+    "authority": "Government of Tamil Nadu",
+    "instrument": "amendment",
+    "state": "IN-TN",
+    "domain": "legal",
+    "target_provision": "Amendment to Rule 36(1)",
+    "url": "https://www.stationeryprinting.tn.gov.in/extraordinary/2026/481_Ex_III_1a_2026.pdf",
+    "file": "tn-rera-2026-amendment.pdf",
+    "sha256": "40ccc5efc51ffbf84ab560ee86381d589992562c2679e1944fda416791b7a506",
+    "publication_date": "2026-11-06",
+    "allow_index": true,
+    "allow_excerpt": true
+  },
+  {
+    "edition": "rera-2016-central",
+    "title": "Real Estate (Regulation and Development) Act, 2016 (original Gazette)",
+    "authority": "Government of India",
+    "instrument": "act",
+    "state": "IN",
+    "domain": "legal",
+    "url": "https://cdnbbsr.s3waas.gov.in/s30bf727e907c5fc9d5356f11e4c45d613/uploads/2025/09/202509122034412027.pdf",
+    "file": "rera-original-gazette.pdf",
+    "sha256": "312d8c92bb8a3be7b915281197f65e45b8951af53bcb32548d434067b6591127",
+    "publication_date": "2016-03-26",
+    "allow_index": true,
+    "allow_excerpt": true
+  }
+]

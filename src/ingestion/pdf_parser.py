@@ -1,0 +1,48 @@
+from dataclasses import dataclass
+from pathlib import Path
+import re
+
+import pymupdf
+
+
+@dataclass(frozen=True)
+class Page:
+    number: int
+    printed: str | None
+    text: str
+
+
+def parse_pdf(path: Path) -> tuple[list[Page], list[str]]:
+    if path.stat().st_size > 50 * 1024 * 1024:
+        raise ValueError(f"{path.name} exceeds 50 MiB")
+    pages = []
+    warnings = []
+    with pymupdf.open(path) as document:
+        if not document.is_pdf or document.needs_pass or len(document) > 1500:
+            raise ValueError(f"{path.name} must be an unencrypted PDF of at most 1500 pages")
+        has_labels = bool(document.get_page_labels())
+        for page in document:
+            number = page.number + 1
+            text = page.get_text(sort=True)
+            if len(text.strip()) < 30 and page.get_images():
+                try:
+                    ocr = page.get_textpage_ocr(language="eng", dpi=200, full=True)
+                    text = page.get_text(textpage=ocr, sort=True)
+                except (RuntimeError, ValueError) as error:
+                    warnings.append(f"PDF page {number}: OCR unavailable ({error})")
+                else:
+                    # OCR can change legal thresholds or units. Exclude until transcribed and reviewed.
+                    warnings.append(f"PDF page {number}: OCR extracted {len(text)} characters; review required")
+                continue
+            if not text.strip():
+                warnings.append(f"PDF page {number}: no usable text")
+                continue
+            printed = page.get_label() if has_labels else None
+            if not printed:
+                header = re.search(r"\b(\d+)\s+TAMIL NADU GOVERNMENT GAZETTE|"
+                                   r"TAMIL NADU GOVERNMENT GAZETTE(?: EXTRAORDINARY)?\s+(\d+)\b",
+                                   "\n".join(text.splitlines()[:4]))
+                if header:
+                    printed = header.group(1) or header.group(2)
+            pages.append(Page(number, printed, text))
+    return pages, warnings

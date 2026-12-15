@@ -1,0 +1,112 @@
+from collections import defaultdict
+from functools import lru_cache
+import re
+from time import perf_counter
+
+from qdrant_client import models
+from qdrant_client.http.exceptions import ApiException
+from rank_bm25 import BM25Plus
+
+from src.retrieval.models import tokenize
+from src.schemas import Scope
+
+
+def reciprocal_rank_fusion(*lists: list[str], k: int = 60) -> list[tuple[str, float]]:
+    scores = defaultdict(float)
+    for results in lists:
+        for rank, identifier in enumerate(dict.fromkeys(results), start=1):
+            scores[identifier] += 1 / (k + rank)
+    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+
+
+class Search:
+    def __init__(self, snapshot, client, encoder, reranker=None):
+        if snapshot.model != encoder.identity:
+            raise ValueError("Embedding configuration differs from the snapshot. Rebuild or use its encoder.")
+        self.snapshot = snapshot
+        self.client = client
+        self.encoder = encoder
+        self.reranker = reranker
+
+    @lru_cache(maxsize=16)
+    def _sparse(self, editions: tuple[str, ...]):
+        passages = [p for p in self.snapshot.passages.values() if p.edition in editions]
+        if not passages:
+            return passages, None, []
+        tokens = [set(tokenize(p.search_text)) for p in passages]
+        return passages, BM25Plus([tokenize(p.search_text) for p in passages]), tokens
+
+    def search(self, query: str, scope: Scope, *, use_exact: bool = True, rerank: bool = True,
+               model_allowed: bool = False, dense_ablation: bool = False) -> dict:
+        eligible = tuple(sorted(edition for edition, source in self.snapshot.sources.items()
+                               if scope.allows(source) and (not model_allowed or source.allow_model)))
+        timings = {}
+        for key in ("dense", "sparse", "rerank"):
+            timings[key] = 0.0
+        rankings = {"sparse": [], "dense": [], "fused": [], "dense_reranked": [], "reranked": [], "exact": []}
+        warnings = []
+        truncated = 0
+        terms = set(tokenize(query))
+        if not eligible or not terms:
+            return {"rankings": rankings, "ms": timings, "result": [], "eligible": eligible,
+                    "warnings": warnings, "truncated_pairs": truncated}
+
+        start = perf_counter()
+        passages, bm25, tokens = self._sparse(eligible)
+        if bm25 is not None:
+            scores = bm25.get_scores(sorted(terms))
+            rankings["sparse"] = sorted(((p.id, float(score)) for p, score, t in
+                                          zip(passages, scores, tokens, strict=True) if t & terms),
+                                         key=lambda item: (-item[1], item[0]))[:30]
+        timings["sparse"] = (perf_counter() - start) * 1000
+        start = perf_counter()
+        try:
+            dense = self.client.query_points(
+                self.snapshot.collection, query=self.encoder.encode([query], query=True)[0], limit=30,
+                query_filter=models.Filter(must=[models.FieldCondition(
+                    key="edition", match=models.MatchAny(any=list(eligible))
+                )])
+            ).points
+        except ApiException:
+            warnings.append("Dense search unavailable. Used scoped keyword search.")
+        else:
+            rankings["dense"] = [(str(point.id), point.score) for point in dense]
+        timings["dense"] = (perf_counter() - start) * 1000
+        rankings["fused"] = reciprocal_rank_fusion(
+            [p for p, _ in rankings["dense"]], [p for p, _ in rankings["sparse"]]
+        )
+        if self.reranker and rerank:
+            start = perf_counter()
+            stages = {"reranked": [identifier for identifier, _ in rankings["fused"][:20]]}
+            if dense_ablation:
+                stages["dense_reranked"] = [identifier for identifier, _ in rankings["dense"][:20]]
+            ids = list(dict.fromkeys(identifier for stage in stages.values() for identifier in stage))
+            texts = [self.snapshot.passages[p].search_text for p in ids]
+            scores = self.reranker.score(query, texts) if texts else []
+            truncated = self.reranker.truncated_pairs(query, texts) if texts else 0
+            scored = dict(zip(ids, scores, strict=True))
+            for stage, members in stages.items():
+                rankings[stage] = sorted(((p, scored[p]) for p in members), key=lambda item: (-item[1], item[0]))
+            timings["rerank"] = (perf_counter() - start) * 1000
+        if use_exact:
+            match = re.search(r"\b(rule|section)\s+(\d+[a-z]?)\b", query, re.I)
+            if match:
+                label = " ".join(match.groups()).casefold()
+                rankings["exact"] = [(p.id, 1.0) for p in passages if p.provision.casefold() == label]
+        ranking = rankings["reranked"] or rankings["fused"]
+        ordered = list(dict.fromkeys(p for p, _ in rankings["exact"] + ranking))
+        return {"rankings": rankings, "ms": timings, "result": ordered[:5], "eligible": eligible,
+                "warnings": warnings, "truncated_pairs": truncated}
+
+    def citation(self, identifier: str) -> dict:
+        passage = self.snapshot.passages[identifier]
+        source = self.snapshot.sources[passage.edition]
+        return {
+            "evidence_id": identifier, "title": source.title, "edition": source.edition,
+            "authority": source.authority, "state": source.state, "synthetic": source.demo_only,
+            "provision": passage.provision, "review_status": source.review_status,
+            "spans": [{"page": span.pdf_page, "printed_page": span.printed_page,
+                       "excerpt": span.text.strip() if source.allow_excerpt else None,
+                       "url": f"{str(source.url).split('#', 1)[0]}#page={span.pdf_page}"}
+                      for span in passage.spans],
+        }
