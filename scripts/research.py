@@ -33,7 +33,7 @@ def main():
         with SqliteSaver.from_conn_string(str(settings.data_dir / "runs.sqlite3")) as checkpointer:
             graph = build_graph(search, reasoner, fixture=args.fixture,
                                 checkpointer=checkpointer, allow_faults=settings.allow_faults,
-                                local_model_editions=settings.local_model_editions)
+                                model_source_editions=settings.configured_model_editions)
             scope = Scope(edition=args.edition, state=args.state)
             thread = {"configurable": {"thread_id": uuid4().hex}, "recursion_limit": 24}
             for step in graph.stream(run_input(args.query, scope, args.fault), thread, stream_mode="updates"):

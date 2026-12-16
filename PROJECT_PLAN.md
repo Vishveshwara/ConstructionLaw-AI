@@ -4,7 +4,55 @@ Build an evidence-backed construction law research assistant for central Indian 
 
 ## Current status
 
-As of 15 December 2026, **3 topics are complete for the local pilot, 6 are partial, and 1 is pending**. The local pilot supports original-edition lookup, selected provision histories, a synthetic failure demo, and live source lookup through Qwen. All **58 tests passed**.
+As of 16 December 2026, **3 topics are complete for the local pilot and 7 are partial**. The local pilot supports original-edition lookup, saved reports, selected provision histories, a synthetic failure demo, live source lookup through Qwen, and A1–A4 answer evaluation. All **93 tests passed**.
+
+## Implementation priorities
+
+### P0 · Finish the source-lookup app
+
+Ship a local pilot for named-edition research. A user can select an indexed edition, ask a question, see that work is in progress, open the original PDF at the cited page, and reopen the saved report by ID.
+
+- [x] Add the report generation and source search flow, visible loading state, and saved-report lookup to Streamlit. Show partial and abstained reports with their recorded gaps.
+- [x] Verify source lookup and reopening in a new Streamlit session with local Qwen and the official snapshot. The Section 13(1) smoke test opened the correct PDF page. It returned a partial report because final review repeated the already answered question as a gap.
+- [ ] Run a live browser walkthrough against the official snapshot. Verify a supported named-edition answer, an empty or unsupported question, and reopening a report after refreshing the browser.
+- [ ] Package the local pilot with documented startup, persistent storage and a backup and restore check.
+
+Use the existing official corpus, 20 answer cases and 34 retrieval cases for pilot verification. Broader project assessment depends on reviewed source applicability. Reserve a fresh answer set for evaluation after the app workflow is ready.
+
+### P1 · Evaluate and improve answers
+
+- The workflow now reviews each finding for evidence support and relevance. Citation IDs must belong to retrieved, eligible passages. The graph excludes irrelevant findings, retries unresolved claims within the worker's existing attempt budget, and retains accepted findings from earlier attempts. Missing decisions leave the affected findings unapproved. Malformed, timed-out or misaddressed reviews produce no approvals for that review. Regression tests cover mixed findings, incorrect quantities, missing citations, citation scope errors and judge failures.
+- A separate report review checks accepted findings together for contradictions, unanswered parts and missing facts. The graph withholds both sides of a flagged conflict and preserves unrelated findings. Coverage gaps or an unavailable report review produce a partial report when findings remain. In a controlled test, Qwen identified the contradiction and the unanswered fee question, and also flagged an exception the question never asked about. The answer benchmark should measure both missed gaps and false positives.
+- The [20-case answer benchmark](data/evaluation/answers.jsonl) covers single-source and compound questions plus five assessment cases with expected gaps. The [saved A1–A3 review](data/evaluation/openrouter-answer-review.md) scores semantic support, relevance, citation accuracy and completeness. A3 retained all required findings covered by A2 and removed unrelated RERA material in two Planning Act cases. The [A4 recovery review](data/evaluation/a4-recovery-review.md) records targeted retry outcomes, model-call cost and preservation of accepted findings. The [runner](README.md#run-the-a4-recovery-comparison) supports a separately enabled timeout scenario.
+
+| Configuration | Planner and workers | Judge | Retry |
+| --- | --- | --- | --- |
+| A1 · Single-agent RAG | One retrieval and generation workflow | Off | Off |
+| A2 · Multi-agent | Planner, workers and synthesis | Off | Off |
+| A3 · Multi-agent with judge | Planner, workers and synthesis | On | Off |
+| A4 · Multi-agent with recovery | Planner, workers and synthesis | On | On |
+
+- Measure claim faithfulness, claim-to-citation accuracy, answer relevance, completeness, planner coverage, abstention, failure detection and recovery, and false acceptance and rejection. Report median and P95 latency, tokens and measurable RAM and VRAM use. Use manually verified legal evidence as ground truth. Expand the dataset after the comparison is reproducible.
+- Proposed initial targets are **100% citation validity**, **95% claim faithfulness**, **90% answer completeness**, **95% injected failure detection** and **90% recovery of recoverable failures**. These are targets for the answer benchmark. The current measurements cover retrieval, version lookups and source eligibility.
+
+### Retrieval diagnosis and task decomposition
+
+- `HO-12` requires evidence from the central RERA Act and the Tamil Nadu rules. In the saved run, the central passage ranked 2nd in BM25+, 8th after fusion and 14th after reranking. The state passage was absent from both top-30 candidate lists. Check source eligibility and gold page text, then compare one combined query with two evidence requests and measure coverage for each part.
+- `TN-02` missed the Rule 4 passage in both top-30 candidate lists. Inspect the extracted passage and its search text before comparing heading enrichment, query rewriting, parent-child retrieval or alternative embeddings. Keep the original citation text intact.
+- The graph already uses LangGraph `Send` and dispatches at most one task per worker type. Test multiple independent subtasks for the same worker with separate IDs and retry budgets. Bound local concurrency to the model host's capacity.
+- Use any case that drives a retrieval change as a regression case. Build a fresh final evaluation set before reporting tuned retrieval performance. Keep the saved 34-case run as the baseline for its snapshot and settings.
+
+### P2 · Live recovery and legal coverage
+
+- Keep the deterministic fault lab for CI. Add a separately enabled Qwen demo using real retrieval and eligible public editions. Demonstrate multi-worker execution, isolated retry, a partial report and abstention. Exercise worker timeout, empty retrieval, unsupported and out-of-scope claims, wrong-jurisdiction evidence, malformed output, judge timeout, persistent failure and Ollama unavailability.
+- Review applicability for a defined set of Tamil Nadu and Chennai questions. Verify amendment and commencement chains, current CMDA inspector delegation and completion-certificate procedures. Add official fire, labour, environmental and accessibility sources for the safety worker, with edition-level review and model permissions.
+
+### P3 · Live execution and final demo
+
+- Stream real LangGraph events to Streamlit through FastAPI SSE. Show worker start and finish, retrieved evidence, rejection reasons, retry attempts and final status. Record latency and token usage where the provider exposes it. Keep SQLite history consistent with streamed events. Keep LangSmith optional.
+- Publish reproducible benchmark commands and outputs, and record the end-to-end demo.
+
+## Implemented scope and verification
 
 ### Project foundation · Complete
 
@@ -14,7 +62,7 @@ As of 15 December 2026, **3 topics are complete for the local pilot, 6 are parti
 
 - Snapshot `c6f3e37d40248555a35f1e83` contains **34 official PDF editions and 1,963 passages**. It includes the central RERA Act, Tamil Nadu RERA Rules, Tamil Nadu building rules and selected Gazettes, the Planning Act with its 2025 and 2026 amendments and commencement notices, and Chennai planning procedures. The manifest includes 13 named reference editions, including the older CMDA volume, BRAP 2019, CMDA Online PPA, the Greater Chennai Corporation SOP and the Model Building Bye-Laws. [Pilot source register](data/manifests/pilot.json)
 - Date-based lookup covers **10 provisions** through 15 December 2026. These are Tamil Nadu RERA Rule 36(1), building Rules 2(58), 2(105-B), 2(105-D), 9(2), 20(1), 39(25) and 47(8), and Planning Act Sections 47-A(2) and 49(1). Version selection checks the Gazette dates and the indexed source pages. [Provision history register](data/manifests/provisions.json)
-- All 34 editions await applicability review for project assessments. Remaining source work covers later amendments, current CMDA inspector delegation and completion-certificate procedures, and reviewed fire, labour, environmental and accessibility sources.
+- All 34 editions await applicability review for project assessments. The official corpus currently has 31 building-domain editions and three legal-domain editions. The safety worker has synthetic evidence in the fault lab.
 
 ### PDF ingestion and citations · Partial
 
@@ -33,30 +81,35 @@ As of 15 December 2026, **3 topics are complete for the local pilot, 6 are parti
 | [Held-out](data/evaluation/held_out.jsonl) | 16 cross-document questions | 0.750 → 0.938 | 0.691 → 0.839 |
 
 - The held-out dataset has 34 cases in total. Reranking found all required pages for 15 of 16 cross-document questions and all four named-source questions. All nine version and date checks passed, and the source guard blocked all five unsupported assessments. The evaluator runs locally without a Gemini key.
-- `HO-12` missed the required central RERA delayed-possession and state interest-formula pages. The development case `TN-02` still misses the Rule 4 authorization paraphrase. Chunking and embedding comparisons remain pending.
+- The metrics above match the stored artifacts and dataset hashes for the current snapshot. Chunking and embedding comparisons remain pending.
 
 ### Multi-agent LangGraph workflow · Partial
 
-- Planner, building worker, legal worker, safety worker, synthesis and judge. Eligible source domains determine worker dispatch. Each worker receives at most one task per plan, and the judge receives the current findings with their cited passages. SQLite persists the report and execution history.
-- Docker-hosted Ollama runs the same structured steps with the installed Qwen `qwen3.5:9b-q4_K_M`. A live API run returned a finding citing the original RERA Gazette on PDF page 14 and saved the report. The workspace currently enables four editions for local generation through its per-edition configuration. Gemini remains a separate provider option.
-- Human clarification and resume are pending. The live smoke test showed the judge can accept findings beyond the question's scope, which remains an answer-evaluation case.
+- An LLM planner, three specialised workers and an LLM judge run through LangGraph. The synthesis step collects current worker outputs by task and attempt. Each judge decision refers to a generated claim ID, which appears in the persisted execution timeline. SQLite persists the report and execution history.
+- Docker-hosted Ollama runs the same structured steps with the installed Qwen `qwen3.5:9b-q4_K_M`. A live API run returned a finding citing the original RERA Gazette on PDF page 14 and saved the report. The workspace currently enables four editions for local generation through its per-edition configuration.
+- OpenRouter and Groq are wired into the CLI, API and answer benchmark. Their responses pass through the existing agent schemas, and their source allowlist is separate from Ollama's. Tests cover request formatting, malformed output and provider errors. Live calls require a configured provider key. [Provider setup](README.md#run-with-openrouter-or-groq)
+- Human clarification and run resume are pending. The answer benchmark still needs to measure how often model judgments correctly separate supported, irrelevant and unsupported claims.
 
-### Agent failure showcase · Complete
+### Synthetic agent failure showcase · Complete
 
 - The Streamlit fault lab covers a one-time worker timeout, a transient unsupported claim and a persistent unsupported claim. The synthetic runs verify targeted retries, preservation of supported findings and a partial report or abstention when evidence remains insufficient.
 
 ### API, interface and observability · Partial
 
 - FastAPI serves the source catalogue, retrieval, evidence citations, provision history and saved agent runs. Streamlit exposes those functions alongside the evaluation results and fault lab. Agent reports show completed execution timelines and cited PDF pages.
-- Asynchronous jobs, live progress in Streamlit, document review controls and optional LangSmith tracing are pending.
+- The CLI prints graph updates during execution. Streamlit shows a loading indicator, displays the completed report and timeline, and can reopen the report by ID. Asynchronous jobs, live event streaming and document review controls are pending.
 
-### Agent and answer evaluation · Pending
+### Agent and answer evaluation · Partial
 
-- Compare single-agent and multi-agent runs on the same live source questions using Qwen. Measure claim faithfulness, citation accuracy, coverage, failure recovery, latency and resource use. The current benchmark scores retrieved pages and source eligibility, and the live Qwen work covers a smoke test.
+- Live Qwen verification covers a saved single-source API run with a claim verdict and a controlled review of three candidate findings. Cold model loading exceeded the request timeout on this host, and the API run completed after warming. The A1 runner performs one retrieval and at most one answer-generation call per question. Its dataset reuses cases from the retrieval benchmark, so the controlled A1–A4 comparison, semantic grading and a fresh final test set remain separate milestones. [Run the baseline](README.md#evaluate-the-single-agent-answer-baseline)
+- The first local A1 run completed all 20 cases with 15 model calls. It cited 15 of 17 required evidence groups and abstained on all five expected assessment gaps. `AN-12` missed both required pages, and the `AN-06` spot review found a misstated rule despite a citation to the expected page. These counts cover citation pages and abstention. Full semantic scoring remains pending.
+- The matched A2 run recorded all 20 cases. A2 cited 9 of 17 required evidence groups, attempted 30 model calls, and abstained on all five expected assessment gaps. Ollama timeouts and startup errors left six cases without answers. On the nine cases A2 answered, both configurations cited all nine required evidence groups. Treat the full-run difference as an observed reliability result and repeat the comparison with a stable model server before drawing answer-quality conclusions.
+- The A2 rerun completed with no execution errors. It cited 14 of 17 evidence groups and made 38 model calls. A3 now runs both review stages with worker retries disabled and records their model calls. [A3 benchmark command](README.md#run-the-a3-judged-comparison)
+- The matched A3 run recorded all 20 cases. Six partial reports cited six of the 17 required evidence groups. Five cases matched their expected abstentions. Eight cases ended with Ollama request timeouts, and one exceeded the graph deadline during claim review. The run attempted 41 model calls. A spot check found that the judge removed three findings from `AN-06` but kept an overbroad statement. A stable run and manual scoring are still needed for an answer-quality comparison.
 
 ### Packaging and demo · Partial
 
-- Docker Compose runs Qdrant, the README documents local setup and model configuration, and GitHub Actions runs the pytest suite. Full-stack containers, backup and restore verification, and a recorded walkthrough are pending.
+- Docker Compose runs Qdrant, the README documents local setup and model configuration, and GitHub Actions runs the pytest suite.
 
 ## Later enhancements
 
@@ -64,4 +117,4 @@ As of 15 December 2026, **3 topics are complete for the local pilot, 6 are parti
 - Additional states and cross-jurisdiction comparisons.
 - Automated regulatory change tracking.
 
-See the [README](README.md) for setup, benchmark and demo commands.
+See the [README](README.md) for setup, benchmark and demo commands and [SKILLS.md](SKILLS.md) for engineering guidance.

@@ -129,7 +129,7 @@ def create_app(settings: Settings | None = None):
         except ValueError as error:
             raise HTTPException(503, str(error)) from error
         graph = build_graph(search, reasoner, fixture=fixture, allow_faults=settings.allow_faults,
-                            local_model_editions=settings.local_model_editions,
+                            model_source_editions=settings.configured_model_editions,
                             checkpointer=app.state.saver)
         identifier = uuid4().hex
         result = graph.invoke(run_input(request.query, request.scope, fault),

@@ -1,5 +1,6 @@
 from datetime import date
 from hashlib import sha256
+from pathlib import Path
 
 import pymupdf
 import pytest
@@ -9,11 +10,12 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 from scripts.fixture import fixture_sources
-from src.agents.contracts import Plan, Task
+from src.agents.contracts import Finding, Findings, Plan, ReportConflict, ReportReview, Review, Task
 from src.agents.reasoning import FixtureReasoner
 from src.agents.workflow import build_graph, run_input
 from src.api.main import create_app
 from src.config import Settings
+from src.evaluation.answers import run_case, run_multi_agent, score_reviewed_answers
 from src.evaluation.held_out import evaluate_held_out, score_pages
 from src.evaluation.metrics import rank_metrics
 from src.ingestion.legal_chunker import chunk_pages
@@ -249,6 +251,117 @@ def test_held_out_evaluation_scores_cross_document_pages_and_checks_scope(corpus
     assert summary["disposition_checks"]["evidence_gap"] == {"passed": 1, "total": 1}
 
 
+def test_answer_baseline_uses_one_model_call_and_keeps_only_retrieved_citations(corpus):
+    index, snapshot, _, _, encoder = corpus
+    search = Search(snapshot, index.client, encoder)
+    calls = []
+
+    class AnswerReasoner:
+        def answer(self, question, scope, passages):
+            calls.append((question, set(passages)))
+            evidence_id, = passages
+            return Findings(findings=[Finding(text="One supported draft", citations=[evidence_id]),
+                                      Finding(text="Invalid citation", citations=["unretrieved"])])
+
+    case = {"id": "test", "query": "What registration is required?", "scope": {"state": "IN-TN"},
+            "expected_status": "answer", "required_findings": ["Expected text"],
+            "evidence": [{"edition": "demo-legal", "page": 1}]}
+    row = run_case(search, AnswerReasoner(), case, frozenset({"demo-legal"}))
+    assert len(calls) == row["result"]["model_calls"] == 1
+    assert row["result"]["status"] == "partial"
+    assert [f["text"] for f in row["result"]["findings"]] == ["One supported draft"]
+    assert row["checks"]["gold_evidence_groups_cited"] == 1
+    assert row["manual_review"]["finding_verdicts"] is None
+    blocked = dict(case, scope={"state": "IN-KA"}, expected_status="abstain", evidence=[])
+    row = run_case(search, AnswerReasoner(), blocked, frozenset({"demo-legal"}))
+    assert len(calls) == 1 and row["result"]["model_calls"] == 0
+    assert row["checks"]["abstained"]
+
+
+def test_a2_routes_worker_findings_without_judge_or_retries(corpus):
+    index, snapshot, _, _, encoder = corpus
+
+    class UnreviewedReasoner(FixtureReasoner):
+        def find(self, question, task, passages, feedback):
+            result = super().find(question, task, passages, feedback)
+            if task.worker == "legal":
+                result.findings.append(Finding(text="Invalid citation", citations=["unretrieved"]))
+            return result
+
+        def judge(self, *args):
+            raise AssertionError("A2 must bypass claim review")
+
+        def review_report(self, *args):
+            raise AssertionError("A2 must bypass report review")
+
+    graph = build_graph(Search(snapshot, index.client, encoder), UnreviewedReasoner(),
+                        fixture=True, review_enabled=False)
+    question = "What permits, registration and fire safety review are needed?"
+    result = run_multi_agent(graph, question, Scope(state="IN-TN"))
+    assert result["status"] == "partial" and len(result["findings"]) == 3
+    assert result["model_calls"] == 4
+    assert result["issues"] == ["A draft finding used missing or ineligible citations."]
+    assert {event["attempt"] for event in result["events"] if "attempt" in event} == {1}
+    assert not {event["node"] for event in result["events"]} & {"judge", "recovery", "report_review"}
+    assert run_multi_agent(graph, question, Scope(state="IN-KA"))["model_calls"] == 0
+
+
+def test_a3_reviews_findings_and_report_without_retrying(corpus):
+    index, snapshot, _, _, encoder = corpus
+
+    class ReviewingReasoner(FixtureReasoner):
+        def find(self, question, task, passages, feedback):
+            result = super().find(question, task, passages, feedback)
+            result.findings.append(Finding(text="Unsupported trial claim", citations=list(passages)))
+            return result
+
+    graph = build_graph(Search(snapshot, index.client, encoder), ReviewingReasoner(),
+                        fixture=True, retries_enabled=False)
+    result = run_multi_agent(graph, "When is registration needed?", Scope(edition="demo-legal"))
+    assert result["status"] == "partial" and len(result["findings"]) == 1
+    assert result["model_calls"] == 4
+    assert result["issues"] == ["Claim is absent from cited evidence"]
+    assert {event["attempt"] for event in result["events"] if "attempt" in event} == {1}
+    assert any(event["node"] == "report_review" for event in result["events"])
+    assert not any(event["node"] == "recovery" for event in result["events"])
+
+
+def test_a4_benchmark_counts_targeted_retry_and_preserved_findings(corpus):
+    index, snapshot, _, _, encoder = corpus
+    search = Search(snapshot, index.client, encoder)
+    question = "What permits, registration and fire safety review are needed?"
+    scope = Scope(state="IN-TN")
+    runs = [
+        run_multi_agent(build_graph(search, FixtureReasoner(), fixture=True, retries_enabled=retries_enabled,
+                                    benchmark_timeout_worker="legal"), question, scope)
+        for retries_enabled in (False, True)
+    ]
+    baseline, candidate = runs
+    assert baseline["status"] == "partial" and candidate["status"] == "answered"
+    assert candidate["model_calls"] - baseline["model_calls"] == 2
+    checks = candidate["recovery"]
+    assert checks["failed_first_attempt"] == {"natural": [], "injected": ["T2"]}
+    assert checks["retried"] == checks["recovered"]["injected"] == checks["recovered_with_retry_finding"] == ["T2"]
+    assert checks["recovered"]["natural"] == []
+    assert checks["retry_model_calls"] == 2
+    assert checks["first_attempt_accepted_in_retry_cases"] == checks["first_attempt_retained_in_retry_cases"]
+    assert len(checks["first_attempt_retained_in_retry_cases"]) == 2
+    assert [draft["task_id"] for draft in candidate["worker_drafts"] if draft["attempt"] > 1] == ["T2"]
+
+
+def test_answer_scoring_requires_complete_human_labels():
+    row = {"id": "AN-example", "result": {"findings": [{"text": "Finding"}]},
+           "checks": {"expected_abstention": False},
+           "manual_review": {"required_findings": ["A", "B"], "required_findings_covered": [2],
+                             "finding_verdicts": [{"supported": True, "relevant": True, "citation_correct": False}]}}
+    scores = score_reviewed_answers([row])
+    assert scores["finding_metrics"]["citation_correct"] == {"passed": 0, "total": 1}
+    assert scores["required_finding_coverage"] == {"passed": 1, "total": 2}
+    row["manual_review"]["finding_verdicts"] = None
+    with pytest.raises(ValueError, match="verdict for every generated finding"):
+        score_reviewed_answers([row])
+
+
 def test_held_out_evaluation_counts_alternate_citations_once():
     expected = {"a#page=3", "b#page=5"}
     aliases = {"a#page=9": "a#page=3"}
@@ -266,7 +379,7 @@ def test_local_model_source_allowlist_applies_to_planning_and_workers(corpus):
     question = "What apartment registration is needed?"
     scope = Scope(state="IN-TN")
 
-    approved = build_graph(search, FixtureReasoner(), local_model_editions={"demo-legal"})
+    approved = build_graph(search, FixtureReasoner(), model_source_editions={"demo-legal"})
     result = approved.invoke(run_input(question, scope))["report"]
     assert result["status"] == "complete"
     assert {citation["edition"] for finding in result["findings"] for citation in finding["citations"]} == {"demo-legal"}
@@ -292,6 +405,168 @@ def test_planner_dispatches_one_eligible_worker_per_domain(corpus, monkeypatch):
     result = graph.invoke(run_input("Find registration", Scope(edition="demo-legal")))
     assert [task["worker"] for task in result["plan"]] == ["legal"]
     assert result["report"]["status"] == "complete"
+
+
+@pytest.mark.parametrize(("scenario", "status", "attempts"), [
+    ("exclude", "complete", 1), ("exclude_all", "abstained", 1), ("recover", "complete", 2),
+    ("uncited", "complete", 2), ("exhaust", "partial", 3),
+])
+def test_claim_review_retains_supported_findings_and_excludes_irrelevant_ones(corpus, scenario, status, attempts):
+    index, snapshot, _, _, encoder = corpus
+    relevant = "The developer registers apartment projects"
+    irrelevant = "fictional estates office"
+    unsupported = "Registration is due 90 days after advertising."
+    correction = "before advertising"
+    feedback_seen = []
+
+    class MixedReasoner(FixtureReasoner):
+        def find(self, question, task, passages, feedback):
+            feedback_seen.append(feedback)
+            if not feedback:
+                texts = [irrelevant] if scenario == "exclude_all" else [relevant, irrelevant]
+                if scenario in {"recover", "uncited", "exhaust"}:
+                    texts.append(unsupported)
+            else:
+                texts = [correction] if scenario != "exhaust" else [relevant]
+            findings = [Finding(text=text, citations=list(passages)) for text in texts]
+            if scenario == "uncited" and not feedback:
+                findings[-1].citations = []
+            return Findings(findings=findings)
+
+        def judge(self, question, results):
+            review = super().judge(question, results)
+            excluded_id = next((finding["claim_id"] for finding in results[0]["findings"]
+                                if finding["text"] == irrelevant), None)
+            for decision in review.decisions:
+                if decision.claim_id == excluded_id:
+                    assert decision.evidence_supported
+                    decision.relevant_to_question = False
+                    decision.reason = "The question asks what and when, without asking which office."
+            return review
+
+    graph = build_graph(Search(snapshot, index.client, encoder), MixedReasoner(), fixture=True)
+    result = graph.invoke(run_input("What registration is required and when?", Scope(edition="demo-legal")))
+    report = result["report"]
+    assert report["status"] == status
+    expected = {"exclude": [relevant], "exclude_all": [], "recover": [relevant, correction],
+                "uncited": [relevant, correction], "exhaust": [relevant]}
+    assert [finding["text"] for finding in report["findings"]] == expected[scenario]
+    assert len(feedback_seen) == attempts
+    assert all(unsupported in message and irrelevant not in message for message in feedback_seen[1:])
+    excluded, = [event for event in result["events"] if event["status"] == "excluded"]
+    assert excluded["claim_id"] == ("T1.1.1" if scenario == "exclude_all" else "T1.1.2")
+    assert excluded["evidence_supported"] is True and excluded["relevant_to_question"] is False
+    if scenario == "uncited":
+        assert next(event for event in result["events"] if event.get("claim_id") == "T1.1.3")["reason"] == "Finding has no citation"
+
+
+@pytest.mark.parametrize("ineligible", [{"state": "IN-KA"}, {"effective_from": date(2026, 1, 1)}])
+def test_finding_with_ineligible_citation_cannot_reach_the_judge(corpus, monkeypatch, ineligible):
+    index, snapshot, _, _, encoder = corpus
+    good = {"demo_only": False, "allow_model": True, "review_status": "verified", "domain": "legal",
+            "effective_from": date(2024, 1, 1), "reviewed_through": date(2026, 12, 15)}
+    snapshot.sources["demo-legal"] = snapshot.sources["demo-legal"].model_copy(update=good)
+    snapshot.sources["demo-building"] = snapshot.sources["demo-building"].model_copy(update=good | ineligible)
+    wrong = next(key for key, passage in snapshot.passages.items() if passage.edition == "demo-building")
+    search = Search(snapshot, index.client, encoder)
+    retrieve = search.search
+
+    def return_extra_passage(*args, **kwargs):
+        trace = retrieve(*args, **kwargs)
+        return trace | {"result": trace["result"] + [wrong]}
+
+    monkeypatch.setattr(search, "search", return_extra_passage)
+
+    class WrongCitationReasoner(FixtureReasoner):
+        def find(self, question, task, passages, feedback):
+            assert wrong not in passages
+            relevant = super().find(question, task, passages, feedback)
+            return Findings(findings=[*relevant.findings, Finding(text="Ineligible evidence", citations=[wrong])])
+
+        def judge(self, question, results):
+            assert all(wrong not in finding["citations"] for result in results for finding in result["findings"])
+            return super().judge(question, results)
+
+    graph = build_graph(search, WrongCitationReasoner())
+    scope = Scope(mode="project_assessment", state="IN-TN", as_of=date(2025, 1, 1))
+    report = graph.invoke(run_input("When is registration needed?", scope))["report"]
+    assert report["status"] == "partial"
+    assert [citation["edition"] for finding in report["findings"] for citation in finding["citations"]] == ["demo-legal"]
+    assert report["gaps"][0]["reason"] == "Citation is outside the retrieved evidence"
+
+
+@pytest.mark.parametrize("fault", ["timeout", "malformed", "empty", "missing", "duplicate", "unknown"])
+def test_claim_review_leaves_unverified_findings_out_of_report(corpus, fault):
+    index, snapshot, _, _, encoder = corpus
+
+    class UnreliableJudge(FixtureReasoner):
+        def find(self, question, task, passages, feedback):
+            return Findings(findings=[Finding(text=text, citations=list(passages))
+                                      for text in ("registers apartment projects", "before advertising")])
+
+        def judge(self, question, results):
+            if fault == "timeout":
+                raise TimeoutError("Judge timed out")
+            if fault == "malformed":
+                return {"decisions": [{"claim_id": "T1.1.1"}]}
+            if fault == "empty":
+                return None
+            decisions = super().judge(question, results).decisions
+            if fault == "missing":
+                return Review(decisions=decisions[:1])
+            if fault == "duplicate":
+                return Review(decisions=[*decisions, decisions[0]])
+            return Review(decisions=[*decisions, decisions[0].model_copy(update={"claim_id": "unexpected"})])
+
+    graph = build_graph(Search(snapshot, index.client, encoder), UnreliableJudge(), fixture=True)
+    result = graph.invoke(run_input("What registration is required and when?", Scope(edition="demo-legal")))
+    report = result["report"]
+    assert len([event for event in result["events"] if event["node"] == "recovery"]) == 2
+    assert report["gaps"]
+    if fault == "missing":
+        assert report["status"] == "partial"
+        assert [finding["text"] for finding in report["findings"]] == ["registers apartment projects"]
+    else:
+        assert report["status"] == "abstained"
+        assert report["findings"] == []
+
+
+@pytest.mark.parametrize("outcome", ["conflict", "all_conflict", "coverage", "timeout", "unknown_id", "malformed"])
+def test_report_review_withholds_conflicts_and_marks_unresolved_coverage(corpus, outcome):
+    index, snapshot, _, _, encoder = corpus
+
+    class ReportReasoner(FixtureReasoner):
+        def review_report(self, question, scope, findings, gaps, missing_facts):
+            assert scope["state"] == "IN-TN"
+            assert all(finding["sources"] for finding in findings)
+            first, second, third = [finding["claim_id"] for finding in findings]
+            if outcome == "timeout":
+                raise TimeoutError("Review timed out")
+            if outcome == "malformed":
+                return {"conflicts": []}
+            if outcome == "coverage":
+                return ReportReview(conflicts=[], unanswered_parts=["The application route is still open."],
+                                    missing_facts=["Local authority area"])
+            conflicts = [ReportConflict(claim_ids=(first, "unknown" if outcome == "unknown_id" else second),
+                                        reason="The test review flags a conflict.")]
+            if outcome == "all_conflict":
+                conflicts.append(ReportConflict(claim_ids=(second, third), reason="Another conflict."))
+            return ReportReview(conflicts=conflicts, unanswered_parts=[], missing_facts=[])
+
+    graph = build_graph(Search(snapshot, index.client, encoder), ReportReasoner(), fixture=True)
+    result = graph.invoke(run_input("Which permits, registration and fire safety rules apply?", Scope(state="IN-TN")))
+    report = result["report"]
+    assert report["status"] == ("abstained" if outcome == "all_conflict" else "partial")
+    assert len(report["findings"]) == {"conflict": 1, "all_conflict": 0}.get(outcome, 3)
+    assert report["gaps"]
+    event, = [event for event in result["events"] if event["node"] == "report_review"]
+    assert event["status"] == ("failed" if outcome in {"timeout", "unknown_id", "malformed"} else "issues_found")
+    if outcome in {"conflict", "all_conflict"}:
+        assert not set(event["withheld_claim_ids"]) & {finding["claim_id"] for finding in report["findings"]}
+    if outcome == "coverage":
+        assert report["missing_facts"] == ["Local authority area"]
+        assert any(gap["topic"] == "unanswered question" for gap in report["gaps"])
+    assert not any(event["node"] == "recovery" for event in result["events"])
 
 
 @pytest.mark.parametrize(("fault", "expected", "safety_attempts"), [
@@ -339,3 +614,43 @@ def test_graph_abstains_and_fault_route_is_isolated(tmp_path):
         assert result.json()["report"]["status"] == "partial"
         saved = client.get(f"/v1/runs/{result.json()['run_id']}")
         assert saved.json() == result.json()
+
+
+def test_streamlit_reopens_research_report_in_new_session(tmp_path, monkeypatch):
+    app_test = pytest.importorskip("streamlit.testing.v1").AppTest
+    app_path = Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"
+    settings = Settings(data_dir=tmp_path / "processed", qdrant_url="")
+    index = open_index(settings)
+    root = settings.data_dir / "fixtures"
+    index.build(fixture_sources(root), root, FixtureEncoder())
+    index.client.close()
+
+    with TestClient(create_app(settings)) as client:
+        def request(method, url, *, json, timeout):
+            return client.request(method, url, json=json)
+
+        monkeypatch.setattr("httpx.request", request)
+        app = app_test.from_file(app_path).run()
+        app.text_area[0].set_value("What permit is required?")
+        app.selectbox[0].select("demo-building").run()
+        app.button[0].click().run()
+        assert not app.exception
+        assert app.subheader[0].value == "Complete"
+        identifier = app.code[0].value
+        assert len(identifier) == 32
+        assert app.get("link_button")[0].proto.url.endswith("/demo-building#page=1")
+
+        reopened = app_test.from_file(app_path).run()
+        reopened.sidebar.radio[0].set_value("Saved reports").run()
+        reopened.text_input[0].set_value(identifier).run()
+        reopened.button[0].click().run()
+        assert not reopened.exception
+        assert reopened.subheader[0].value == "Complete"
+        assert reopened.code[0].value == identifier
+        assert reopened.get("link_button")[0].proto.url.endswith("/demo-building#page=1")
+
+        app.text_area[0].set_value("What is the color of the moon?").run()
+        app.button[0].click().run()
+        assert not app.exception
+        assert app.subheader[0].value == "Abstained"
+        assert any("No supported research task" in item.value for item in app.warning)

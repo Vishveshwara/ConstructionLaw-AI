@@ -12,9 +12,12 @@ class Settings(BaseSettings):
     qdrant_url: str = ""
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     reranker_model: str = "BAAI/bge-reranker-base"
-    llm_provider: Literal["gemini", "ollama"] = "gemini"
+    llm_provider: Literal["gemini", "ollama", "openrouter", "groq"] = "gemini"
     llm_model: str = ""
     google_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
+    cloud_source_editions: set[str] = Field(default_factory=set)
     ollama_url: HttpUrl = HttpUrl("http://127.0.0.1:11434")
     ollama_source_editions: set[str] = Field(default_factory=set)
     app_env: str = "local"
@@ -29,12 +32,23 @@ class Settings(BaseSettings):
         return url
 
     @property
+    def provider_api_key(self) -> SecretStr | None:
+        return {"gemini": self.google_api_key, "openrouter": self.openrouter_api_key,
+                "groq": self.groq_api_key}.get(self.llm_provider)
+
+    @property
     def generation_configured(self) -> bool:
-        return bool(self.llm_model and (self.llm_provider == "ollama" or self.google_api_key))
+        return bool(self.llm_model and (self.llm_provider == "ollama" or self.provider_api_key))
 
     @property
     def local_model_editions(self) -> frozenset[str]:
         return frozenset(self.ollama_source_editions) if self.llm_provider == "ollama" else frozenset()
+
+    @property
+    def configured_model_editions(self) -> frozenset[str]:
+        if self.llm_provider == "ollama":
+            return self.local_model_editions
+        return frozenset(self.cloud_source_editions)
 
     @property
     def allow_faults(self) -> bool:

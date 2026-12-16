@@ -2,6 +2,7 @@ from datetime import date
 import json
 import os
 from pathlib import Path
+import re
 
 import httpx
 import streamlit as st
@@ -13,7 +14,8 @@ API = os.environ.get("CONSTRUCTION_API_URL", "http://127.0.0.1:8000")
 
 def request(method, route, body=None):
     try:
-        response = httpx.request(method, API + route, json=body, timeout=120)
+        timeout = None if route in {"/v1/runs", "/v1/search", "/v1/demo/scenarios"} else 120
+        response = httpx.request(method, API + route, json=body, timeout=timeout)
         response.raise_for_status()
         return response.json()
     except httpx.HTTPError as error:
@@ -38,7 +40,12 @@ def citation(item):
 
 
 def run_report(run):
+    st.caption("Report ID")
+    st.code(run["run_id"], language=None)
     report = run["report"]
+    if report is None:
+        st.info("This run has no completed report yet.")
+        return
     st.subheader(report["status"].capitalize())
     for finding in report["findings"]:
         st.write(finding["topic"].capitalize())
@@ -51,34 +58,49 @@ def run_report(run):
     if report.get("missing_facts"):
         st.write("Missing facts", report["missing_facts"])
     st.subheader("Execution timeline")
-    st.dataframe([{key: event[key] for key in ("node", "task_id", "attempt", "status", "reason") if key in event}
+    st.dataframe([{key: event[key] for key in ("node", "task_id", "claim_id", "attempt", "status", "reason") if key in event}
                   for event in run["events"]], hide_index=True)
 
 
 status = request("GET", "/ready")
 if status["fixture"]:
     st.info("Synthetic documents and simulated model")
-pages = ["Research assistant", "Document library", "Provision history", "Retrieval playground", "Evaluation"]
+pages = ["Research assistant", "Saved reports", "Document library", "Provision history",
+         "Retrieval playground", "Evaluation"]
 if status["demo_enabled"]:
     pages.append("Fault injection lab")
 page = st.sidebar.radio("Workspace", pages)
 
 if page in {"Research assistant", "Retrieval playground"}:
-    query = st.text_area("Research question")
+    query = st.text_area("Research question", max_chars=1000).strip()
     documents = request("GET", "/v1/documents")
     editions = ["All indexed editions"] + [doc["edition"] for doc in documents]
     edition = st.selectbox("Source edition", editions)
     scoped = {"edition": None if edition == editions[0] else edition, "state": "IN-TN"}
-    if st.button("Search sources", disabled=len(query.strip()) < 3):
-        st.session_state["lookup"] = request("POST", "/v1/search", {"query": query, "scope": scoped})
-    if page == "Research assistant" and status["generation_enabled"]:
-        if status.get("model_name"):
-            st.caption(f"{status['model_provider'].capitalize()} · {status['model_name']}")
-        if st.button("Run agents", disabled=len(query.strip()) < 3):
-            st.session_state["research_run"] = request("POST", "/v1/runs", {"query": query, "scope": scoped})
-        if "research_run" in st.session_state:
-            run_report(st.session_state["research_run"])
-    if lookup := st.session_state.get("lookup"):
+    lookup_key = f"lookup-{page}"
+    if page == "Research assistant":
+        if status["generation_enabled"]:
+            if status.get("model_name"):
+                st.caption(f"{status['model_provider'].capitalize()} · {status['model_name']}")
+            if st.button("Generate report", type="primary", disabled=len(query) < 3):
+                st.session_state.pop("research_run", None)
+                with st.spinner("Researching the selected sources…", show_time=True):
+                    run = request("POST", "/v1/runs", {"query": query, "scope": scoped})
+                st.session_state["research_run"] = (query, edition, run)
+        else:
+            st.info("Answer generation is unavailable. You can still search the source passages.")
+    if st.button("Search sources", disabled=len(query) < 3):
+        st.session_state.pop(lookup_key, None)
+        with st.spinner("Searching the selected sources…", show_time=True):
+            lookup = request("POST", "/v1/search", {"query": query, "scope": scoped})
+        st.session_state[lookup_key] = (query, edition, lookup)
+    if page == "Research assistant" and (saved := st.session_state.get("research_run")):
+        question, source_edition, run = saved
+        st.caption(f"Report for {question} · {source_edition}")
+        run_report(run)
+    if saved_lookup := st.session_state.get(lookup_key):
+        question, source_edition, lookup = saved_lookup
+        st.caption(f"Search results for {question} · {source_edition}")
         for warning in lookup["warnings"]:
             st.warning(warning)
         if page == "Retrieval playground":
@@ -97,6 +119,14 @@ if page in {"Research assistant", "Retrieval playground"}:
                 citation(lookup["citations"][identifier])
             if not lookup["result"]:
                 st.warning("No passages matched the selected scope.")
+elif page == "Saved reports":
+    identifier = st.text_input("Open by report ID", max_chars=32).strip().lower()
+    if st.button("Open report", disabled=re.fullmatch(r"[0-9a-f]{32}", identifier) is None):
+        st.session_state.pop("opened_report", None)
+        with st.spinner("Opening report…"):
+            st.session_state["opened_report"] = request("GET", f"/v1/runs/{identifier}")
+    if (opened := st.session_state.get("opened_report")) and opened["run_id"] == identifier:
+        run_report(opened)
 elif page == "Document library":
     st.dataframe(request("GET", "/v1/documents"), hide_index=True)
 elif page == "Provision history":
@@ -146,9 +176,11 @@ elif page == "Evaluation":
 
         selected = st.selectbox("Benchmark run", runs, format_func=lambda path: path.parent.name)
         result = json.loads(selected.read_text(encoding="utf-8"))
-        st.caption(f"{result['questions']} questions · snapshot {result['snapshot']}")
+        questions = result.get("questions", len(result.get("case_ids", [])))
+        st.caption(f"{questions} questions · snapshot {result['snapshot']}")
         metrics = result.get("metrics", result.get("metrics_at_5", {}))
-        st.bar_chart(pd.DataFrame.from_dict(metrics, orient="index"))
+        if metrics:
+            st.bar_chart(pd.DataFrame.from_dict(metrics, orient="index"))
         st.json(result, expanded=False)
     else:
         st.info("No benchmark runs have been saved.")

@@ -2,7 +2,7 @@
 
 ConstructionLaw AI searches official Indian construction documents by meaning, keywords and provision numbers. The source lookup returns evidence from a named edition. A separate synthetic demo runs a planner, specialised workers, synthesis, judge and bounded recovery in LangGraph.
 
-See the [implementation plan](PROJECT_PLAN.md) for subsequent milestones.
+See the [implementation plan](PROJECT_PLAN.md) for verified progress and priorities and [SKILLS.md](SKILLS.md) for engineering guidance.
 
 ## Setup
 
@@ -25,6 +25,8 @@ $env:FAULT_LAB_ENABLED = "true"
 ```
 
 The judge checks the injected safety claim against the actual fixture passage. The CLI shows rejection, scheduling and attempt 2. Planning and registration findings are retained. Use `--fault unsupported_persistent` to see a partial report after three safety attempts, or `--fault timeout_once` to exercise a worker execution failure. The fixture uses token-hash vectors and deterministic model responses.
+
+The app's fault injection lab uses the synthetic snapshot. [Live recovery plans](PROJECT_PLAN.md#p2--live-recovery-and-legal-coverage)
 
 To open the demo in the browser, start the API using the same fixture environment, then start Streamlit in another terminal.
 
@@ -53,7 +55,52 @@ $env:OLLAMA_SOURCE_EDITIONS = '["rera-2016-central"]'
 .\.venv\Scripts\python.exe -m scripts.research --edition rera-2016-central --query "What does Section 13(1) of the original central RERA Act say about advances before a registered sale agreement?"
 ```
 
-`OLLAMA_SOURCE_EDITIONS` is a JSON list of edition IDs allowed for local generation. Existing `allow_model` permissions still apply. Project assessments require source review and effective-date coverage. To use the configured model in Streamlit, start the API and Streamlit with the commands above and select **Run agents** in the **Research assistant**. The model tag appears beside the run control.
+`OLLAMA_SOURCE_EDITIONS` is a JSON list of edition IDs allowed for local generation. Existing `allow_model` permissions still apply. Project assessments require source review and effective-date coverage.
+
+To use the configured model in Streamlit, start the API and Streamlit with the commands above. In **Research assistant**, choose an edition, enter a question, and select **Generate report**. Expand **Sources** beneath a finding to open the cited PDF page. Copy the report ID to reopen it from **Saved reports**. Use **Search sources** to look up passages directly when generation is unavailable.
+
+## Run with OpenRouter or Groq
+
+Set one provider and model at a time in your local `.env`. You can keep both keys in that file and switch using `LLM_PROVIDER` and `LLM_MODEL`. Use a fresh PowerShell terminal if you previously set those variables there. PowerShell environment variables take precedence over `.env`.
+
+For OpenRouter, use the following settings. [OpenRouter API keys](https://openrouter.ai/settings/keys)
+
+```dotenv
+LLM_PROVIDER=openrouter
+LLM_MODEL=nvidia/nemotron-3.5-super-vl:free
+OPENROUTER_API_KEY=<your OpenRouter API key>
+```
+
+For Groq, use these settings. [Groq API keys](https://console.groq.com/keys)
+
+```dotenv
+LLM_PROVIDER=groq
+LLM_MODEL=qwen/qwen3.8-27b
+GROQ_API_KEY=<your Groq API key>
+```
+
+| Provider | Model ID for `LLM_MODEL` |
+| --- | --- |
+| OpenRouter | [`nvidia/nemotron-3.5-super-vl:free`](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free) |
+| OpenRouter | [`google/gemma-4-31b-it:free`](https://openrouter.ai/google/gemma-4-31b-it:free) |
+| OpenRouter | [`google/gemma-4-26b-a4b-it:free`](https://openrouter.ai/google/gemma-4-26b-a4b-it:free) |
+| OpenRouter | [`z-ai/glm-5.3:free`](https://openrouter.ai/z-ai/glm-5.3:free) |
+| OpenRouter | [`meta/muse-ember-1.1:free`](https://openrouter.ai/meta/muse-ember-1.1:free) (listed retirement date 16 December 2026) |
+| Groq | [`qwen/qwen3.8-27b`](https://console.groq.com/docs/model/qwen/qwen3.8-27b) (preview) |
+
+Hosted generation sends the research question and eligible excerpts to the chosen provider. Approve individual editions using `CLOUD_SOURCE_EDITIONS` or the manifest's `allow_model` setting. For example, to test source lookup with the original central RERA Act, add this assignment to `.env`.
+
+```dotenv
+CLOUD_SOURCE_EDITIONS=["rera-2016-central"]
+```
+
+With the official snapshot available, run one question from the repository root. Restart the API after switching providers or models to use the new settings in Streamlit.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.research --edition rera-2016-central --query "What does Section 13(1) of the original central RERA Act say about advances before a registered sale agreement?"
+```
+
+The provider returns JSON for the planner, workers, and judges. The app validates each response against its schema. Provider errors and invalid responses appear in the run trace as agent failures. Free model availability and rate limits depend on the provider. [OpenRouter limits](https://openrouter.ai/docs/api/reference/limits) · [Groq limits](https://console.groq.com/docs/rate-limits)
 
 ## Index and search official PDFs
 
@@ -176,9 +223,70 @@ The dataset has been checked against the active snapshot and the original PDFs. 
 
 In the local run, cross-document Recall@5 rose from **0.750** with fusion to **0.938** with reranking. Reranking covered every required page for 15 of 16 cross-document questions and all four named-source questions. All nine provision-history checks passed, and the source guard blocked all five unsupported assessments. The reviewed results in `results/held-out-reviewed/` reuse the original rankings with the Form I page accepted as equivalent evidence for `HO-09`. The remaining cross-document miss, `HO-12`, asks for late-possession interest under the central Act and its rate under the state rules.
 
+The plan records the saved candidate ranks for `HO-12` and the development miss `TN-02`. Cases used to tune retrieval will become regression cases. A fresh final test set will measure tuned performance. [Retrieval diagnosis](PROJECT_PLAN.md#retrieval-diagnosis-and-task-decomposition)
+
+## Evaluate the single-agent answer baseline
+
+The [20-case answer set](data/evaluation/answers.jsonl) reuses 15 previously reviewed source questions and five assessment cases that expect abstention. It records required findings, one-based PDF pages and expected evidence gaps. Treat this as a development benchmark. An independent final answer set is still needed.
+
+With Qdrant and the configured Ollama model running, enable the four pilot editions for local generation and run from the repository root.
+
+```powershell
+$env:QDRANT_URL = "http://127.0.0.1:6333"
+$env:LLM_PROVIDER = "ollama"
+$env:LLM_MODEL = "qwen3.5:9b-q4_K_M"
+$env:OLLAMA_SOURCE_EDITIONS = '["rera-2016-central","tn-rera-2017-original","tncdbr-2019-original","tn-town-country-planning-act-cmda"]'
+.\.venv\Scripts\python.exe -m scripts.evaluate_answers --out results/answer-eval/a1
+```
+
+Choose a new output directory for each run. Use `--case AN-06` for a smoke test. A1 performs one search and at most one model call, with the same source eligibility and retrieval configuration available to the agent workflow. The model receives the question, scope and retrieved passages. The expected findings and citation pages stay in the review data.
+
+To benchmark with OpenRouter or Groq, use the hosted provider settings in a fresh terminal and approve the four pilot editions in `CLOUD_SOURCE_EDITIONS`. The summary records provider, model ID, Ollama digest when available, snapshot, enabled editions, observed abstentions, cited gold pages and latency. Hosted model IDs may point to updated builds over time.
+
+To score answer quality, copy `answers.jsonl` to `reviewed.jsonl`. Fill `manual_review.finding_verdicts` in generated order with `supported`, `relevant` and `citation_correct` booleans. Set `required_findings_covered` to the one-based indexes covered. For expected abstentions, set `expected_gap_explained` to a boolean. Use empty lists when no findings apply, then run `python -m scripts.score_answers path/to/reviewed.jsonl`. Page matches alone do not establish that a claim is correct.
+
+### Run the A2 multi-agent comparison
+
+Keep the same model and source settings used for A1, then run the same dataset through LangGraph.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.evaluate_answers --configuration A2 --out results/answer-eval/a2
+.\.venv\Scripts\python.exe -m scripts.compare_answer_runs results/answer-eval/a1 results/answer-eval/a2
+```
+
+A2 uses the planner, worker-specific searches and deterministic synthesis. Citation membership and source eligibility still apply. Claim judging, report review and retries are disabled for this benchmark. The saved events show task dispatch, worker outputs and actual model calls. Compare runs with matching snapshot, provider, model, enabled editions, dataset hash and case IDs.
+
+### Run the A3 judged comparison
+
+A3 enables claim judging and final report review. Every worker gets one attempt. The benchmark counts model calls for both review stages, including calls that fail.
+
+Local model runs can wait for Ollama, local Qdrant and the Streamlit response without an application deadline. Ollama has its own model-loading watchdog. Its server environment accepts `OLLAMA_LOAD_TIMEOUT=0` for an unlimited load wait. [Ollama model-loading settings](https://github.com/ollama/ollama/blob/v0.40.22/envconfig/config.go#L1365)
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.evaluate_answers --configuration A3 --out results/answer-eval/a3
+.\.venv\Scripts\python.exe -m scripts.compare_answer_runs results/answer-eval/a2-rerun results/answer-eval/a3
+```
+
+The saved OpenRouter comparison and planner replay are summarized in the [answer review](data/evaluation/openrouter-answer-review.md). Multi-agent benchmark exports now include worker drafts in generated order with claim IDs and cited passage IDs so excluded findings can be reviewed against the snapshot.
+
+### Run the A4 recovery comparison
+
+With the same provider, model and retrieval settings, run the full 20-case set for A3 and A4. A4 enables targeted worker retries with at most three attempts per task. A planner failure occurs before dispatch and has no worker to retry.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.evaluate_answers --configuration A3 --out results/answer-eval/a3-natural
+.\.venv\Scripts\python.exe -m scripts.evaluate_answers --configuration A4 --out results/answer-eval/a4-natural
+.\.venv\Scripts\python.exe -m scripts.compare_answer_runs results/answer-eval/a3-natural results/answer-eval/a4-natural
+```
+
+For a controlled timeout, pass `--inject-timeout legal` to both commands and use new output directories. The benchmark injects a timeout before the legal worker's first retrieval in cases that dispatch it. The comparison requires matching injection settings.
+
+The summary counts first-attempt task failures, retried tasks and recovered tasks by failure origin. A task recovers when a retry clears its task gap. The summary also reports recovered tasks that contribute a new finding to the final answer and first-attempt accepted findings that keep their text and citations in final answers on cases with retries. Retry call cost counts retry worker and claim-judge calls. The paired comparison also gives the difference in total calls, which includes planner and final-review variation. Use the manual rubric to assess the recovered findings.
+
 ### Current coverage
 
 - Original-edition lookup uses BGE embeddings, Qdrant, BM25+, reciprocal rank fusion and a BGE cross-encoder. BM25+ uses the same keyword retrieval pattern and preserves positive scores for matches in the small fixture corpus.
-- Source review and effective dates currently apply at the document-version level. Provision-level amendment reconciliation, table extraction and a reviewed project-assessment corpus are pending. The pilot manifest returns no eligible passages for a current-law assessment.
-- Ollama supports local generation with `LLM_PROVIDER=ollama`, an installed model tag and approved local source editions. Gemini uses `LLM_PROVIDER=gemini`, `GOOGLE_API_KEY`, `LLM_MODEL` and model-approved evidence. Synthetic fixtures exercise all six workflow stages without credentials. The checked-in official sources have external model use disabled pending review.
-- The local app serves synchronous runs with persisted LangGraph history and a completed timeline. Asynchronous jobs, live event streaming to Streamlit, human clarification and offline agent benchmarking are later milestones.
+- The provision history tracks selected versions of ten provisions. Broader amendment reconciliation and a reviewed project-assessment corpus are pending. The pilot's assessment guard blocks requests that have zero reviewed sources in scope. The official corpus covers building and legal domains. The safety worker uses fictional evidence in the fault lab.
+- Ollama supports local generation with an installed model tag and approved local source editions. OpenRouter, Groq and Gemini support hosted generation with a provider key, a model ID and approved cloud editions. Synthetic fixtures exercise all six workflow stages without credentials.
+- Each finding has its own evidence and relevance decision. The workflow keeps accepted findings, excludes irrelevant ones and retries unresolved claims within the worker's attempt budget. The execution timeline includes claim IDs and verdicts. [Answer evaluation plan](PROJECT_PLAN.md#p1--evaluate-and-improve-answers)
+- Before finalizing, a report-level review checks for contradictions, unanswered parts and missing facts. Conflicting findings are withheld, and unrelated accepted findings can appear in a partial report. An unavailable review is shown as a gap. The CLI prints LangGraph events during execution. FastAPI returns the completed run, and Streamlit displays the saved timeline. Live event streaming to Streamlit, asynchronous jobs and human clarification are pending.
