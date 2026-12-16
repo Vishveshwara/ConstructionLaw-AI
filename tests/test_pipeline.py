@@ -1,7 +1,11 @@
+from contextlib import closing
+from dataclasses import replace
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
+import sqlite3
 
+import httpx
 import pymupdf
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +14,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 from scripts.fixture import fixture_sources
+from scripts.pilot_backup import active_snapshot_id, restore, save
 from src.agents.contracts import Finding, Findings, Plan, ReportConflict, ReportReview, Review, Task
 from src.agents.reasoning import FixtureReasoner
 from src.agents.workflow import build_graph, run_input
@@ -220,6 +225,15 @@ def test_dense_failure_falls_back_to_scoped_keyword_search(corpus, monkeypatch):
     search = Search(snapshot, index.client, encoder)
     result = search.search("Written planning permission", Scope(edition="demo-building"))
     assert result["warnings"]
+    assert len(result["result"]) == 1
+    assert search.citation(result["result"][0])["edition"] == "demo-building"
+
+
+def test_missing_embedded_collection_falls_back_to_keywords(corpus):
+    index, snapshot, _, _, encoder = corpus
+    search = Search(replace(snapshot, id="missing"), index.client, encoder)
+    result = search.search("Written planning permission", Scope(edition="demo-building"))
+    assert result["warnings"] == ["Dense search collection is missing. Used scoped keyword search."]
     assert len(result["result"]) == 1
     assert search.citation(result["result"][0])["edition"] == "demo-building"
 
@@ -626,31 +640,163 @@ def test_streamlit_reopens_research_report_in_new_session(tmp_path, monkeypatch)
     index.client.close()
 
     with TestClient(create_app(settings)) as client:
-        def request(method, url, *, json, timeout):
-            return client.request(method, url, json=json)
+        def request(method, url, *, json, content, timeout):
+            return client.request(method, url, json=json, content=content)
 
         monkeypatch.setattr("httpx.request", request)
         app = app_test.from_file(app_path).run()
+        app.button[0].click().run()
+        assert any("at least three characters" in item.value for item in app.warning)
         app.text_area[0].set_value("What permit is required?")
-        app.selectbox[0].select("demo-building").run()
+        app.selectbox[0].select("demo-building")
         app.button[0].click().run()
         assert not app.exception
         assert app.subheader[0].value == "Complete"
-        identifier = app.code[0].value
-        assert len(identifier) == 32
+        assert app.header[0].value == "What permit is required"
+        assert any("Generated in" in caption.value for caption in app.caption)
         assert app.get("link_button")[0].proto.url.endswith("/demo-building#page=1")
 
         reopened = app_test.from_file(app_path).run()
         reopened.sidebar.radio[0].set_value("Saved reports").run()
-        reopened.text_input[0].set_value(identifier).run()
-        reopened.button[0].click().run()
         assert not reopened.exception
         assert reopened.subheader[0].value == "Complete"
-        assert reopened.code[0].value == identifier
+        assert reopened.header[0].value == "What permit is required"
         assert reopened.get("link_button")[0].proto.url.endswith("/demo-building#page=1")
 
-        app.text_area[0].set_value("What is the color of the moon?").run()
+        app.text_area[0].set_value("What is the color of the moon?")
         app.button[0].click().run()
         assert not app.exception
         assert app.subheader[0].value == "Abstained"
         assert any("No supported research task" in item.value for item in app.warning)
+
+
+def test_uploaded_pdf_is_searchable_and_hosted_models_require_opt_in(tmp_path, monkeypatch):
+    settings = Settings(_env_file=None, data_dir=tmp_path / "processed", qdrant_url="",
+                        llm_provider="ollama", llm_model="local:test",
+                        openrouter_api_key="openrouter-test", groq_api_key="groq-test")
+    root = tmp_path / "official"
+    encoder = FixtureEncoder()
+    encoder.identity = "test-encoder"
+    sources = [source.model_copy(update={"demo_only": False, "allow_model": True})
+               for source in fixture_sources(root)]
+    index = open_index(settings)
+    original = index.build(sources, root, encoder)
+    index.client.close()
+    monkeypatch.setattr("src.api.main.open_search",
+                        lambda index, settings, fixture: Search(index.active(), index.client, encoder))
+    monkeypatch.setattr("src.api.main.httpx.get", lambda *args, **kwargs: httpx.Response(
+        200, json={"models": [{"name": "local:test", "size": 100},
+                              {"name": "cloud:test", "size": 100, "remote_host": "ollama.com"}]},
+        request=httpx.Request("GET", "http://127.0.0.1:11434/api/tags"),
+    ))
+    providers = []
+
+    def reasoner(config, *, fixture):
+        providers.append((config.llm_provider, config.llm_model))
+        return FixtureReasoner()
+
+    monkeypatch.setattr("src.api.main.create_reasoner", reasoner)
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((50, 50), "The fictional registration deposit is seventy-three rupees.")
+        content = pdf.tobytes()
+
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/v1/models").json() == {"ollama": ["local:test"], "openrouter": [], "groq": []}
+        upload = client.post("/v1/uploads", params={"filename": "Tender terms.pdf"}, content=content)
+        assert upload.status_code == 200
+        edition = upload.json()["edition"]
+        assert upload.json()["chunks"] == 1
+        updated = client.get("/ready").json()["snapshot"]
+        assert updated != original.id
+        assert client.post("/v1/uploads", params={"filename": "Duplicate.pdf"}, content=content).json()["edition"] == edition
+        assert client.get("/ready").json()["snapshot"] == updated
+        assert client.get(f"/v1/uploaded-documents/{edition}").content == content
+        assert client.post("/v1/uploads", params={"filename": "broken.pdf"}, content=b"%PDF-broken").status_code == 422
+        assert client.get("/ready").json()["snapshot"] == updated
+
+        question = {"query": "What is the registration deposit?", "scope": {"edition": edition}}
+        lookup = client.post("/v1/search", json=question).json()
+        assert lookup["rankings"]["dense"]
+        assert lookup["citations"][lookup["result"][0]]["spans"][0]["url"].endswith(f"/{edition}#page=1")
+        assert edition not in client.post("/v1/search", json={"query": question["query"]}).json()["eligible"]
+        for provider, model in (("openrouter", "model"), ("groq", "model"), ("ollama", "cloud:test")):
+            assert client.post("/v1/runs", json=question | {
+                "model": {"provider": provider, "model": model}}).status_code == 422
+        assert providers == []
+        report = client.post("/v1/runs", json=question).json()
+        assert report["report"]["model"] == "local:test"
+        assert report["report"]["findings"][0]["citations"][0]["edition"] == edition
+        assert client.get("/v1/runs").json()[0]["title"] == "What is the registration deposit"
+        assert isinstance(report["report"]["duration_seconds"], float)
+        hosted = question | {"model": {"provider": "openrouter", "model": "chosen-upload-model"},
+                             "allow_hosted_upload": True}
+        hosted_report = client.post("/v1/runs", json=hosted).json()["report"]
+        assert hosted_report["findings"][0]["citations"][0]["edition"] == edition
+        for provider in ("openrouter", "groq"):
+            official = {"query": "What permit is required?", "scope": {"edition": "demo-building"},
+                        "model": {"provider": provider, "model": "chosen-model"}}
+            assert client.post("/v1/runs", json=official).json()["report"]["provider"] == provider
+        assert providers == [("ollama", "local:test"), ("openrouter", "chosen-upload-model"),
+                             ("openrouter", "chosen-model"), ("groq", "chosen-model")]
+
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/v1/documents").json()[-1]["edition"] == edition
+        assert client.get(f"/v1/runs/{report['run_id']}").json() == report
+
+
+def test_pilot_backup_restores_the_active_snapshot_and_saved_runs(corpus, tmp_path):
+    index, original, raw, sources, encoder = corpus
+    private = sources[0].model_copy(update={"edition": f"upload-{sources[0].sha256}",
+                                            "file": Path(f"upload-{sources[0].sha256}.pdf")})
+    upload = index.root / "uploads" / private.file
+    upload.parent.mkdir()
+    upload.write_bytes((raw / sources[0].file).read_bytes())
+    snapshot = index.build([private], upload.parent, encoder, append=True)
+    assert len(snapshot.sources) == len(original.sources) + 1
+    route = f"/collections/{snapshot.collection}"
+    archive = tmp_path / "backup"
+    restored = tmp_path / "restored"
+    fixture = index.root / "fixtures" / "fixture.pdf"
+    fixture.parent.mkdir()
+    fixture.write_bytes(b"fixture bytes")
+
+    def export(request):
+        if request.url.path == f"{route}/points/count":
+            return httpx.Response(200, json={"result": {"count": len(snapshot.passages)}})
+        if request.url.path == f"{route}/snapshots":
+            return httpx.Response(200, json={"result": {"name": "active.snapshot"}})
+        assert request.url.path == f"{route}/snapshots/active.snapshot"
+        return httpx.Response(200, content=b"snapshot bytes" if request.method == "GET" else b"")
+
+    with closing(sqlite3.connect(index.root / "runs.sqlite3")) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("CREATE TABLE reports (id TEXT)")
+        db.execute("INSERT INTO reports VALUES ('saved-report')")
+        db.commit()
+        with httpx.Client(base_url="http://localhost", transport=httpx.MockTransport(export)) as client:
+            assert save(client, index.root, archive) == snapshot.id
+
+    exists = False
+
+    def import_snapshot(request):
+        nonlocal exists
+        if request.url.path == f"{route}/exists":
+            return httpx.Response(200, json={"result": {"exists": exists}})
+        if request.url.path == f"{route}/points/count":
+            return httpx.Response(200, json={"result": {"count": len(snapshot.passages)}})
+        assert request.url.path == f"{route}/snapshots/upload"
+        assert request.url.params["priority"] == "snapshot"
+        assert b"snapshot bytes" in request.read()
+        exists = True
+        return httpx.Response(200)
+
+    with httpx.Client(base_url="http://localhost", transport=httpx.MockTransport(import_snapshot)) as client:
+        assert restore(client, restored, archive) == snapshot.id
+        with pytest.raises(ValueError, match="already exists"):
+            restore(client, tmp_path / "duplicate", archive)
+    assert active_snapshot_id(restored) == snapshot.id
+    assert (restored / "fixtures" / fixture.name).read_bytes() == fixture.read_bytes()
+    assert (restored / "uploads" / upload.name).read_bytes() == upload.read_bytes()
+    with closing(sqlite3.connect(restored / "runs.sqlite3")) as db:
+        assert db.execute("SELECT id FROM reports").fetchone() == ("saved-report",)

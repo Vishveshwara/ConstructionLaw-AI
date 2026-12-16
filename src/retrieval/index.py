@@ -81,24 +81,43 @@ class Index:
             if cursor is None:
                 return ids
 
-    def build(self, sources: list[Source], source_root: Path, encoder, strategy: str = "legal") -> Snapshot:
+    def build(self, sources: list[Source], source_root: Path, encoder, strategy: str = "legal",
+              *, append: bool = False) -> Snapshot:
         checked = [(s, *verify_file(s, source_root)) for s in sources
                    if s.allow_index and s.review_status not in {"disputed", "withdrawn"}]
         if not checked:
             raise ValueError("No indexable source versions in the manifest")
         approved = {s.edition: s for s, _, _ in checked}
-        snapshot_id = _snapshot_id(list(approved.values()), encoder.identity, strategy)
-        path = self.root / f"{snapshot_id}.json"
-        collection = f"construction_{snapshot_id}"
         # Serializes publishers. Readers keep using the last committed snapshot.
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            current = db.execute("SELECT snapshot FROM active WHERE slot = 1").fetchone()
+            previous_path = self.root / f"{current[0]}.json" if current else None
+            previous = Snapshot.load(previous_path) if previous_path and previous_path.is_file() else None
+            if append and previous:
+                strategy = next((candidate for candidate in ("legal", "recursive", "fixed")
+                                 if previous.id == _snapshot_id(list(previous.sources.values()),
+                                                                encoder.identity, candidate)), strategy)
+            compatible = previous is not None and (
+                previous.id == _snapshot_id(list(previous.sources.values()), encoder.identity, strategy)
+            )
+            if append and current:
+                if not compatible or not self.client.collection_exists(previous.collection):
+                    raise ValueError("The active index must be available and use the same embedding and chunking settings.")
+                approved = previous.sources | approved
+            elif previous is not None:
+                for source in previous.sources.values():
+                    if source.edition.startswith("upload-") and source.edition not in approved:
+                        approved[source.edition] = source
+                        checked.append((source, *verify_file(source, self.root / "uploads")))
+            snapshot_id = _snapshot_id(list(approved.values()), encoder.identity, strategy)
+            path = self.root / f"{snapshot_id}.json"
+            collection = f"construction_{snapshot_id}"
             if path.exists() and self.client.collection_exists(collection):
                 snapshot = Snapshot.load(path)
                 if set(snapshot.passages) == self._vector_ids(collection):
                     db.execute("INSERT OR REPLACE INTO active VALUES (1, ?)", (snapshot_id,))
                     return snapshot
-            current = db.execute("SELECT snapshot FROM active WHERE slot = 1").fetchone()
             if current and current[0] == snapshot_id:
                 raise RuntimeError("Active snapshot is inconsistent. Restore its vector store or build a new snapshot.")
             passages = {}
@@ -106,27 +125,30 @@ class Index:
             existing = None
             reusable = defaultdict(list)
             reused_warnings = defaultdict(list)
-            if current:
-                previous_path = self.root / f"{current[0]}.json"
-                previous = Snapshot.load(previous_path) if previous_path.exists() else None
-                if (previous is not None
-                        and previous.id == _snapshot_id(list(previous.sources.values()), encoder.identity, strategy)
-                        and self.client.collection_exists(previous.collection)):
-                    existing = previous
-                    for passage in previous.passages.values():
-                        if previous.sources[passage.edition] == approved.get(passage.edition):
-                            reusable[passage.edition].append(passage)
-                    for warning in previous.warnings:
-                        reused_warnings[warning.partition(":")[0]].append(warning)
+            if compatible and self.client.collection_exists(previous.collection):
+                existing = previous
+                for passage in previous.passages.values():
+                    if previous.sources[passage.edition] == approved.get(passage.edition):
+                        reusable[passage.edition].append(passage)
+                for warning in previous.warnings:
+                    reused_warnings[warning.partition(":")[0]].append(warning)
+            if append:
+                for edition, chunks in reusable.items():
+                    passages.update((passage.id, passage) for passage in chunks)
+                if previous:
+                    warnings.extend(previous.warnings)
             for source, file, digest in checked:
                 if source.edition in reusable:
-                    passages.update((passage.id, passage) for passage in reusable[source.edition])
-                    warnings.extend(reused_warnings[source.edition])
+                    if not append:
+                        passages.update((passage.id, passage) for passage in reusable[source.edition])
+                        warnings.extend(reused_warnings[source.edition])
                     continue
                 pages, issues = parse_pdf(file, source.pdf_pages)
                 warnings.extend(f"{source.edition}: {issue}" for issue in issues)
-                for passage in chunk_pages(source, digest, pages, encoder.count, strategy):
-                    passages[passage.id] = passage
+                chunks = chunk_pages(source, digest, pages, encoder.count, strategy)
+                if append and not chunks:
+                    raise ValueError("No searchable text found. Upload a PDF with text or a reviewed OCR text layer.")
+                passages.update((passage.id, passage) for passage in chunks)
             if not passages:
                 raise ValueError("No text could be indexed. " + " ".join(warnings))
             snapshot = Snapshot(snapshot_id, encoder.identity, approved, passages, warnings)

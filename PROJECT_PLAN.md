@@ -4,18 +4,20 @@ Build an evidence-backed construction law research assistant for central Indian 
 
 ## Current status
 
-As of 16 December 2026, **3 topics are complete for the local pilot and 7 are partial**. The local pilot supports original-edition lookup, saved reports, selected provision histories, a synthetic failure demo, live source lookup through Qwen, and A1–A4 answer evaluation. All **93 tests passed**.
+As of 16 December 2026, the local source-lookup pilot is packaged and verified. It supports original-edition lookup, PDF uploads, saved reports, selected provision histories, model selection, a synthetic failure demo, and A1–A4 answer evaluation. All **96 tests passed**.
 
 ## Implementation priorities
 
 ### P0 · Finish the source-lookup app
 
-Ship a local pilot for named-edition research. A user can select an indexed edition, ask a question, see that work is in progress, open the original PDF at the cited page, and reopen the saved report by ID.
+Ship a local pilot for named-edition research. A user can select an indexed edition or upload a PDF, choose a model, ask a question, open cited PDF pages, and revisit a saved report by heading.
 
 - [x] Add the report generation and source search flow, visible loading state, and saved-report lookup to Streamlit. Show partial and abstained reports with their recorded gaps.
 - [x] Verify source lookup and reopening in a new Streamlit session with local Qwen and the official snapshot. The Section 13(1) smoke test opened the correct PDF page. It returned a partial report because final review repeated the already answered question as a gap.
-- [ ] Run a live browser walkthrough against the official snapshot. Verify a supported named-edition answer, an empty or unsupported question, and reopening a report after refreshing the browser.
-- [ ] Package the local pilot with documented startup, persistent storage and a backup and restore check.
+- [x] Run a live Chromium walkthrough against the official snapshot. Verified a named-edition answer and its PDF page link, blank-question validation, an unavailable-edition abstention, and reopening after a browser refresh.
+- [x] Package the local pilot with a single launcher for FastAPI and Streamlit. Verified a Qdrant and SQLite backup restored into a separate instance by generating an answer and reopening a report from before the backup. [Startup and backup instructions](README.md#start-the-local-app)
+- [x] Add direct PDF upload, local indexing and page links for stored files. Use local Ollama by default and require explicit selection before sending excerpts to a hosted model.
+- [x] List saved reports by heading and retain duration and model selection for new runs. Allow per-report selection of Ollama, OpenRouter and Groq when configured.
 
 Use the existing official corpus, 20 answer cases and 34 retrieval cases for pilot verification. Broader project assessment depends on reviewed source applicability. Reserve a fresh answer set for evaluation after the app workflow is ready.
 
@@ -109,7 +111,7 @@ Use the existing official corpus, 20 answer cases and 34 retrieval cases for pil
 
 ### Packaging and demo · Partial
 
-- Docker Compose runs Qdrant, the README documents local setup and model configuration, and GitHub Actions runs the pytest suite.
+- Docker Compose runs Qdrant. The local launcher starts FastAPI and Streamlit, and the backup command preserves the active corpus and saved reports. The recorded demo and full-stack container packaging remain pending. GitHub Actions runs the pytest suite.
 
 ## Later enhancements
 

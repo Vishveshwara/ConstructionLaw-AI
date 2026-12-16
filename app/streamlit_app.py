@@ -2,7 +2,7 @@ from datetime import date
 import json
 import os
 from pathlib import Path
-import re
+from urllib.parse import urlencode
 
 import httpx
 import streamlit as st
@@ -12,27 +12,44 @@ st.title("ConstructionLaw AI")
 API = os.environ.get("CONSTRUCTION_API_URL", "http://127.0.0.1:8000")
 
 
-def request(method, route, body=None):
+def request(method, route, body=None, *, content=None):
     try:
-        timeout = None if route in {"/v1/runs", "/v1/search", "/v1/demo/scenarios"} else 120
-        response = httpx.request(method, API + route, json=body, timeout=timeout)
+        timeout = None if route.split("?")[0] in {"/v1/runs", "/v1/search", "/v1/demo/scenarios",
+                                                 "/v1/uploads"} else 120
+        response = httpx.request(method, API + route, json=body, content=content, timeout=timeout)
         response.raise_for_status()
         return response.json()
+    except httpx.HTTPStatusError as error:
+        try:
+            detail = error.response.json().get("detail")
+        except ValueError:
+            detail = None
+        st.error(detail if isinstance(detail, str) else f"The research API returned HTTP {error.response.status_code}.")
+        st.stop()
     except httpx.HTTPError as error:
         st.error(str(error))
         st.stop()
 
 
+@st.cache_data(ttl=120, show_spinner=False)
+def hosted_models(api, provider):
+    return request("GET", f"/v1/models/{provider}")
+
+
 def citation(item):
     st.caption(f"{item['title']} · {item['provision']} · {item['edition']}")
-    if item.get("reference_only"):
+    if item["edition"].startswith("upload-"):
+        st.caption("Uploaded PDF")
+    elif item.get("reference_only"):
         st.caption("Reference edition")
     for span in item["spans"]:
         label = f"PDF page {span['page']}"
         if span["printed_page"]:
             label += f" · printed page {span['printed_page']}"
         url = span["url"]
-        if item["synthetic"]:
+        if url.startswith("/v1/uploaded-documents/"):
+            url = API + url
+        elif item["synthetic"]:
             url = f"{API}/v1/fixture-documents/{item['edition']}#page={span['page']}"
         st.link_button(label, url)
         if span["excerpt"]:
@@ -40,13 +57,19 @@ def citation(item):
 
 
 def run_report(run):
-    st.caption("Report ID")
-    st.code(run["run_id"], language=None)
     report = run["report"]
     if report is None:
         st.info("This run has no completed report yet.")
         return
+    st.header(report["title"])
     st.subheader(report["status"].capitalize())
+    details = []
+    if report.get("duration_seconds") is not None:
+        details.append(f"Generated in {report['duration_seconds']:.2f} s")
+    if report.get("model"):
+        details.append(f"{report['provider']} · {report['model']}")
+    if details:
+        st.caption(" · ".join(details))
     for finding in report["findings"]:
         st.write(finding["topic"].capitalize())
         st.text(finding["text"])
@@ -72,35 +95,80 @@ if status["demo_enabled"]:
 page = st.sidebar.radio("Workspace", pages)
 
 if page in {"Research assistant", "Retrieval playground"}:
-    query = st.text_area("Research question", max_chars=1000).strip()
     documents = request("GET", "/v1/documents")
-    editions = ["All indexed editions"] + [doc["edition"] for doc in documents]
-    edition = st.selectbox("Source edition", editions)
-    scoped = {"edition": None if edition == editions[0] else edition, "state": "IN-TN"}
-    lookup_key = f"lookup-{page}"
-    if page == "Research assistant":
-        if status["generation_enabled"]:
-            if status.get("model_name"):
-                st.caption(f"{status['model_provider'].capitalize()} · {status['model_name']}")
-            if st.button("Generate report", type="primary", disabled=len(query) < 3):
-                st.session_state.pop("research_run", None)
-                with st.spinner("Researching the selected sources…", show_time=True):
-                    run = request("POST", "/v1/runs", {"query": query, "scope": scoped})
-                st.session_state["research_run"] = (query, edition, run)
+    if not documents:
+        st.info("Upload a PDF in Document library to start searching.")
+        st.stop()
+    by_edition = {doc["edition"]: doc for doc in documents}
+    editions = ["All indexed editions", *sorted(by_edition, key=lambda value: not value.startswith("upload-"))]
+    last_upload = st.session_state.get("last_uploaded_edition")
+    edition = st.selectbox("Source edition", editions, index=editions.index(last_upload) if last_upload in editions else 0,
+                           format_func=lambda value:
+                           by_edition[value]["title"] if value.startswith("upload-") else value)
+    is_upload = edition.startswith("upload-")
+    provider, models = None, []
+    if page == "Research assistant" and not status["fixture"]:
+        options = request("GET", "/v1/models")
+        if not options["ollama"]:
+            options.pop("ollama")
+        if options:
+            providers = list(options)
+            default = "ollama" if is_upload and "ollama" in options else status.get("model_provider")
+            provider = st.selectbox("Provider", providers, index=providers.index(default) if default in providers else 0,
+                                    key="upload-provider" if is_upload else "research-provider",
+                                    format_func={"ollama": "Ollama", "openrouter": "OpenRouter",
+                                                 "groq": "Groq", "gemini": "Gemini"}.__getitem__)
+            models = options[provider]
+            if provider in {"openrouter", "groq"}:
+                models = hosted_models(API, provider) or models
         else:
             st.info("Answer generation is unavailable. You can still search the source passages.")
-    if st.button("Search sources", disabled=len(query) < 3):
+    with st.form(f"research-{page}"):
+        query = st.text_area("Research question", max_chars=1000).strip()
+        model = None
+        if provider == "ollama":
+            preferred = status.get("model_name")
+            model = st.selectbox("Model", models, index=models.index(preferred) if preferred in models else 0)
+        elif provider:
+            preferred = status.get("model_name")
+            model = st.selectbox("Model", models, index=models.index(preferred) if preferred in models else None,
+                                 accept_new_options=True, key=f"model-id-{provider}",
+                                 placeholder="Select a model or type its ID")
+            model = model.strip() if model else None
+        hosted_upload = is_upload and provider not in {None, "ollama"}
+        allow_hosted_upload = hosted_upload and st.checkbox(
+            "Allow this provider to use excerpts from this PDF",
+            key=f"share-{edition}-{provider}")
+        generate = page == "Research assistant" and st.form_submit_button(
+            "Generate report", type="primary", disabled=not (status["fixture"] or provider))
+        search_sources = st.form_submit_button("Search sources")
+    scoped = {"edition": None if edition == editions[0] else edition, "state": "IN-TN"}
+    lookup_key = f"lookup-{page}"
+    if (generate or search_sources) and len(query) < 3:
+        st.warning("Enter a research question with at least three characters.")
+    elif generate and provider and not model:
+        st.warning("Enter a model ID from the selected provider.")
+    elif generate and hosted_upload and not allow_hosted_upload:
+        st.warning("Choose Ollama or allow sending excerpts for this report.")
+    elif generate:
+        st.session_state.pop("research_run", None)
+        with st.spinner("Researching the selected sources…", show_time=True):
+            selection = {"provider": provider, "model": model} if provider else None
+            run = request("POST", "/v1/runs", {"query": query, "scope": scoped, "model": selection,
+                                              "allow_hosted_upload": allow_hosted_upload})
+        st.session_state["research_run"] = (edition, run)
+    elif search_sources:
         st.session_state.pop(lookup_key, None)
         with st.spinner("Searching the selected sources…", show_time=True):
             lookup = request("POST", "/v1/search", {"query": query, "scope": scoped})
         st.session_state[lookup_key] = (query, edition, lookup)
     if page == "Research assistant" and (saved := st.session_state.get("research_run")):
-        question, source_edition, run = saved
-        st.caption(f"Report for {question} · {source_edition}")
+        source_edition, run = saved
+        st.caption(by_edition.get(source_edition, {}).get("title", source_edition))
         run_report(run)
     if saved_lookup := st.session_state.get(lookup_key):
         question, source_edition, lookup = saved_lookup
-        st.caption(f"Search results for {question} · {source_edition}")
+        st.caption(f"Search results for {question} · {by_edition.get(source_edition, {}).get('title', source_edition)}")
         for warning in lookup["warnings"]:
             st.warning(warning)
         if page == "Retrieval playground":
@@ -120,15 +188,33 @@ if page in {"Research assistant", "Retrieval playground"}:
             if not lookup["result"]:
                 st.warning("No passages matched the selected scope.")
 elif page == "Saved reports":
-    identifier = st.text_input("Open by report ID", max_chars=32).strip().lower()
-    if st.button("Open report", disabled=re.fullmatch(r"[0-9a-f]{32}", identifier) is None):
-        st.session_state.pop("opened_report", None)
-        with st.spinner("Opening report…"):
-            st.session_state["opened_report"] = request("GET", f"/v1/runs/{identifier}")
-    if (opened := st.session_state.get("opened_report")) and opened["run_id"] == identifier:
-        run_report(opened)
+    reports = {item["run_id"]: item for item in request("GET", "/v1/runs")}
+    if not reports:
+        st.info("Generated reports will appear here.")
+    else:
+        selected = st.selectbox("Report", list(reports), format_func=lambda identifier:
+                                f"{reports[identifier]['title']} · "
+                                f"{reports[identifier]['created_at'][:19].replace('T', ' ')} UTC")
+        run_report(request("GET", f"/v1/runs/{selected}"))
 elif page == "Document library":
-    st.dataframe(request("GET", "/v1/documents"), hide_index=True)
+    with st.form("pdf-upload", clear_on_submit=True):
+        pdf = st.file_uploader("Upload PDF", type=["pdf"], help="Up to 20 MiB. Uploaded PDFs stay local.")
+        upload = st.form_submit_button("Index PDF")
+    if upload:
+        if pdf is None:
+            st.warning("Choose a PDF to index.")
+        elif pdf.size > 20 * 1024 * 1024:
+            st.warning("Choose a PDF no larger than 20 MiB.")
+        else:
+            with st.spinner("Indexing the PDF…", show_time=True):
+                indexed = request("POST", f"/v1/uploads?{urlencode({'filename': pdf.name})}", content=pdf.getvalue())
+            st.session_state["last_uploaded_edition"] = indexed["edition"]
+            st.success(f"Indexed {indexed['title']} · {indexed['chunks']} passages. Select it in Research assistant.")
+            for warning in indexed["warnings"]:
+                st.warning(warning.partition(": ")[2])
+    documents = request("GET", "/v1/documents")
+    if documents:
+        st.dataframe(documents, hide_index=True)
 elif page == "Provision history":
     histories = request("GET", "/v1/provisions")
     if not histories:

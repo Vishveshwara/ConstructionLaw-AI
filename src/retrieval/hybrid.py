@@ -62,15 +62,21 @@ class Search:
                                          key=lambda item: (-item[1], item[0]))[:30]
         timings["sparse"] = (perf_counter() - start) * 1000
         start = perf_counter()
+        vector = self.encoder.encode([query], query=True)[0]
         try:
             dense = self.client.query_points(
-                self.snapshot.collection, query=self.encoder.encode([query], query=True)[0], limit=30,
+                self.snapshot.collection, query=vector, limit=30,
                 query_filter=models.Filter(must=[models.FieldCondition(
                     key="edition", match=models.MatchAny(any=list(eligible))
                 )])
             ).points
         except ApiException:
             warnings.append("Dense search unavailable. Used scoped keyword search.")
+        except ValueError:
+            # Embedded Qdrant raises ValueError when the indexed collection is missing.
+            if self.client.collection_exists(self.snapshot.collection):
+                raise
+            warnings.append("Dense search collection is missing. Used scoped keyword search.")
         else:
             rankings["dense"] = [(str(point.id), point.score) for point in dense]
         timings["dense"] = (perf_counter() - start) * 1000
@@ -106,6 +112,8 @@ class Search:
     def citation(self, identifier: str) -> dict:
         passage = self.snapshot.passages[identifier]
         source = self.snapshot.sources[passage.edition]
+        url = (f"/v1/uploaded-documents/{source.edition}" if source.edition.startswith("upload-")
+               else str(source.url).split("#", 1)[0])
         return {
             "evidence_id": identifier, "title": source.title, "edition": source.edition,
             "authority": source.authority, "state": source.state, "synthetic": source.demo_only,
@@ -113,6 +121,6 @@ class Search:
             "reference_only": source.reference_only, "amends_edition": source.amends_edition,
             "spans": [{"page": span.pdf_page, "printed_page": span.printed_page,
                        "excerpt": span.text.strip() if source.allow_excerpt else None,
-                       "url": f"{str(source.url).split('#', 1)[0]}#page={span.pdf_page}"}
+                       "url": f"{url}#page={span.pdf_page}"}
                       for span in passage.spans],
         }

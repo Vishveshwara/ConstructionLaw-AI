@@ -1,4 +1,5 @@
 from operator import add
+from time import perf_counter
 from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -26,6 +27,7 @@ class RunState(TypedDict, total=False):
     gaps: dict[str, str]
     status: str
     report: dict
+    report_details: dict
 
 
 def has_retrieved_citations(finding, passages):
@@ -297,6 +299,9 @@ def build_graph(search, reasoner, *, checkpointer=None, fixture=False, allow_fau
                   "findings": findings, "gaps": [{"task_id": t, "topic": topics.get(t, t), "reason": reason}
                                                  for t, reason in sorted(gaps.items())],
                   "missing_facts": missing_facts}
+        if details := state.get("report_details"):
+            report.update({key: details[key] for key in ("title", "created_at", "provider", "model")})
+            report["duration_seconds"] = round(perf_counter() - details["started_at"], 2)
         return {"report": report, "status": status, "events": [*events, {"node": "finalize", "status": status}]}
 
     graph = StateGraph(RunState)

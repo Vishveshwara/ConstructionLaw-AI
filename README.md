@@ -14,6 +14,53 @@ python -m uv sync --python 3.11 --extra dev --extra ui
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
+## Start the local app
+
+Once you have indexed the [official sources](#index-and-search-official-pdfs), start Qdrant and launch the app from the repository root. Start Ollama separately if you use [local answer generation](#run-live-source-lookup-with-local-qwen).
+
+```powershell
+docker compose up -d qdrant
+$env:QDRANT_URL = "http://127.0.0.1:6333"
+.\.venv\Scripts\python.exe -m scripts.app
+```
+
+Open [ConstructionLaw AI](http://127.0.0.1:8501). The launcher waits for the API and runs both services on loopback. Press Ctrl+C in the launcher terminal to stop both. Use `--api-port` or `--ui-port` to run a separate local instance. Stopping the app preserves the processed catalogue and saved reports in `DATA_DIR` and the vectors in the Compose Qdrant volume.
+
+Set `QDRANT_URL=http://127.0.0.1:6333` in `.env` to reuse the Compose index when launching from a new terminal. If the app warns that the dense collection is missing, verify that Qdrant is running and that the app uses the same Qdrant URL and `DATA_DIR` as ingestion.
+
+### Upload a PDF and ask about it
+
+Open **Document library**, choose a PDF up to 20 MiB, and select **Index PDF**. Choose the uploaded filename in **Research assistant** to search its passages or generate a report. The document becomes searchable as soon as indexing finishes. Identical files reuse the same entry. The parser uses the PDF text layer and reports skipped pages. Image-only PDFs need a reviewed OCR text layer to become searchable.
+
+Uploaded documents are searched by explicit selection. Answer generation uses installed local Ollama models by default. To use OpenRouter or Groq with an upload, select the provider and explicitly allow it to receive retrieved excerpts from that PDF. Uploads stay separate from the official corpus for project assessment. Reports link to the stored PDF and the original page number. On a fresh installation, install the `models` extra before indexing.
+
+### Choose a model and reopen reports
+
+In **Research assistant**, choose **Provider** and **Model** for the report you are about to generate. Ollama shows installed local models. OpenRouter and Groq appear when their server-side keys are configured. Choose a listed model or enter its ID. The provider's account limits and model compatibility apply. [OpenRouter model catalog](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties) · [Groq model listing](https://console.groq.com/docs/api-reference#models-list)
+
+**Saved reports** lists completed reports by a heading derived from the question. Select a heading to reopen the report. New reports show elapsed generation time, including retrieval and review, and the provider and model used. Earlier reports keep their existing findings and citations.
+
+### Back up and restore a pilot
+
+Back up the active corpus and saved reports from a local Qdrant server. Use a new backup directory for each run. The backup contains report history, so store it with the same access controls as your app data.
+
+```powershell
+$env:QDRANT_URL = "http://127.0.0.1:6333"
+.\.venv\Scripts\python.exe -m scripts.pilot_backup save results/pilot-backup
+```
+
+Restore to a separate Qdrant instance and a new data directory. The command restores the active collection, evidence catalogue, and saved reports, then checks the restored point count before publishing the local catalogue. [Qdrant collection snapshots](https://qdrant.tech/documentation/snapshots/)
+
+```powershell
+docker run -d --name constructionlaw-restored-qdrant -p 127.0.0.1:16333:6333 -v constructionlaw-restored-data:/qdrant/storage qdrant/qdrant:v1.18.0
+$env:QDRANT_URL = "http://127.0.0.1:16333"
+$env:DATA_DIR = "results/pilot-restored"
+.\.venv\Scripts\python.exe -m scripts.pilot_backup restore results/pilot-backup
+.\.venv\Scripts\python.exe -m scripts.app --api-port 18000 --ui-port 18501
+```
+
+Open the restored app at `http://127.0.0.1:18501`, search for a known provision, and reopen a saved report by heading. The backup includes indexed browser uploads. Keep your provider configuration and original official PDFs downloaded by the ingestion command separately.
+
 ## Run the agent failure demo
 
 ```powershell
@@ -57,7 +104,7 @@ $env:OLLAMA_SOURCE_EDITIONS = '["rera-2016-central"]'
 
 `OLLAMA_SOURCE_EDITIONS` is a JSON list of edition IDs allowed for local generation. Existing `allow_model` permissions still apply. Project assessments require source review and effective-date coverage.
 
-To use the configured model in Streamlit, start the API and Streamlit with the commands above. In **Research assistant**, choose an edition, enter a question, and select **Generate report**. Expand **Sources** beneath a finding to open the cited PDF page. Copy the report ID to reopen it from **Saved reports**. Use **Search sources** to look up passages directly when generation is unavailable.
+To use the configured model in Streamlit, start the API and Streamlit with the commands above. In **Research assistant**, choose an edition, enter a question, and select **Generate report**. Expand **Sources** beneath a finding to open the cited PDF page. Use **Search sources** to look up passages directly when generation is unavailable.
 
 ## Run with OpenRouter or Groq
 
