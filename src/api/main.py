@@ -178,10 +178,7 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/v1/search")
     def lookup(request: SearchRequest):
-        search = current_search()
-        trace = search.search(request.query, request.scope)
-        identifiers = dict.fromkeys(identifier for rows in trace["rankings"].values() for identifier, _ in rows[:30])
-        return trace | {"snapshot": search.snapshot.id, "citations": {key: search.citation(key) for key in identifiers}}
+        return current_search().lookup(request.query, request.scope)
 
     @app.get("/v1/provisions")
     def provisions():

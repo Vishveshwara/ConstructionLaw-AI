@@ -13,6 +13,9 @@ HEADING = re.compile(
 )
 GAZETTE_SECTION = re.compile(r"(?m)^[ \t]*(?:[^\n]{1,40}?[ \t]{3,})?(\d{1,3})\.[ \t]+(?=\(\d+\)|[A-Z])")
 NUMBERED_HEADING = re.compile(r"(?m)^[ \t]*(\d{1,3})[ \t]*([A-Z]?)\.[ \t]+(?=[A-Z]|\(1\)[ \t]+)")
+GAZETTE_ATTACHMENT = re.compile(
+    r"""(?im)^[ \t]*(form|annexure)[ \t]+['"‘’“”]?([a-z])['"‘’“”]?[ \t]*$"""
+)
 COMPILED_ACT_SECTION = re.compile(
     r"(?m)^[ \t]*(\d{1,3})(?:[ \t]*[-–][ \t]*([A-Z]+))?\.[ \t]+(?=[A-Za-z]|\(\d+\))"
 )
@@ -74,8 +77,12 @@ def chunk_pages(
         headings = []
         if strategy == "legal" and not source.target_provision:
             annexes = list(ANNEX.finditer(page.text))
-            if source.layout in {"numbered", "compiled_act"} and not container:
-                end = annexes[0].start() if annexes else len(page.text)
+            attachments = []
+            if source.layout in {"numbered_forms", "numbered_gazette"}:
+                attachments = [m for m in GAZETTE_ATTACHMENT.finditer(page.text)
+                               if source.layout == "numbered_gazette" or m.group(1).lower() == "form"]
+            if source.layout in {"numbered", "numbered_forms", "numbered_gazette", "compiled_act"} and not container:
+                end = min((m.start() for m in annexes + attachments), default=len(page.text))
                 pattern = COMPILED_ACT_SECTION if source.layout == "compiled_act" else NUMBERED_HEADING
                 for heading in pattern.finditer(page.text, 0, end):
                     number, suffix = heading.groups()
@@ -92,20 +99,23 @@ def chunk_pages(
                     if re.search(r"\.{3,}\s*\d+\s*$", heading.group()):
                         continue  # Ignore table-of-contents entries.
                     headings.append((heading.start(), f"Clause {heading.group(1)}", False))
-            elif source.layout == "default":
+            elif source.layout in {"default", "central_gazette_act"}:
                 for heading in HEADING.finditer(page.text):
                     kind, explicit, implicit = heading.groups()
                     if source.instrument == "act" and not kind:
                         continue
                     headings.append((heading.start(), f"{kind or default_kind} {explicit or implicit}", False))
-            if source.instrument == "act" and source.layout == "default":
+            if source.instrument == "act" and source.layout in {"default", "central_gazette_act"}:
                 for heading in GAZETTE_SECTION.finditer(page.text):
                     number = int(heading.group(1))
                     if number == last_section + 1:
                         headings.append((heading.start(), f"Section {number}", False))
                         last_section = number
             for heading in annexes:
-                headings.append((heading.start(), " ".join(heading.group(1).split()), True))
+                if not any(m.start() == heading.start() for m in attachments):
+                    headings.append((heading.start(), " ".join(heading.group(1).split()), True))
+            for heading in attachments:
+                headings.append((heading.start(), f"{heading.group(1).title()} {heading.group(2).upper()}", True))
         start = 0
         for offset, label, is_container in sorted(headings):
             if offset > start:

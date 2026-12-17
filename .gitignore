@@ -1,5 +1,7 @@
 .venv/
 .env
+.streamlit/secrets.toml
+app/corpus.json.gz
 __pycache__/
 *.egg-info/
 .pytest_cache/

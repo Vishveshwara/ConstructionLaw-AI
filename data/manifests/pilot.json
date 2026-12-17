@@ -31,6 +31,7 @@
   },
   {
     "edition": "rera-2016-central",
+    "layout": "central_gazette_act",
     "title": "Real Estate (Regulation and Development) Act, 2016 (original Gazette)",
     "authority": "Government of India",
     "instrument": "act",
@@ -56,7 +57,7 @@
     "allow_index": true,
     "allow_excerpt": true,
     "publication_date": "2017-06-22",
-    "layout": "numbered"
+    "layout": "numbered_gazette"
   },
   {
     "edition": "tncdbr-amendment-2026-285",

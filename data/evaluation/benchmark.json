@@ -1,0 +1,326 @@
+{
+  "configuration": "A4",
+  "snapshot": "3873dbc2b41610edd01fd007",
+  "embedding_model": "BAAI/bge-small-en-v1.5@5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+  "reranker": "BAAI/bge-reranker-base@2cfc18c9415c912f9d8155881c133215df768a70",
+  "provider": "ollama",
+  "model": "qwen3.5:9b-q4_K_M",
+  "model_digest": "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90",
+  "dataset_sha256": "d3bccadc1cd75e7fbb5ca1cf8c482156bc3dcbf905a55b0a5878de39064508fb",
+  "case_ids": [
+    "AN-01",
+    "AN-02",
+    "AN-03",
+    "AN-04",
+    "AN-05",
+    "AN-06",
+    "AN-07",
+    "AN-08",
+    "AN-09",
+    "AN-10",
+    "AN-11",
+    "AN-12",
+    "AN-13",
+    "AN-14",
+    "AN-15",
+    "AN-16",
+    "AN-17",
+    "AN-18",
+    "AN-19",
+    "AN-20"
+  ],
+  "model_editions": [
+    "rera-2016-central",
+    "tn-rera-2017-original",
+    "tn-town-country-planning-act-cmda",
+    "tncdbr-2019-original"
+  ],
+  "model_calls": 82,
+  "median_model_path_ms": 83734.62,
+  "gold_evidence_groups": 17,
+  "gold_evidence_groups_cited": 15,
+  "expected_abstentions": 5,
+  "expected_abstentions_observed": 5,
+  "errors": 0,
+  "injected_timeout_worker": null,
+  "manual_review_required": true,
+  "recovery": {
+    "failed_first_attempt": {
+      "natural": 8,
+      "injected": 0
+    },
+    "recovered": {
+      "natural": 5,
+      "injected": 0
+    },
+    "retried": 8,
+    "recovered_with_retry_finding": 4,
+    "injected_timeouts": 0,
+    "first_attempt_accepted_in_retry_cases": 8,
+    "first_attempt_retained_in_retry_cases": 7,
+    "retry_model_calls": 18
+  },
+  "cases": [
+    {
+      "id": "AN-01",
+      "question": "Under the original Tamil Nadu building rules, how long did a permit last and what extension could you ask for before expiry?",
+      "status": "answered",
+      "calls": 5,
+      "seconds": 135.8,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-02",
+      "question": "Can a developer rely on a verbal arrangement with the registered professionals appointed under the 2019 building rules?",
+      "status": "answered",
+      "calls": 6,
+      "seconds": 83.7,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-03",
+      "question": "In the original building rules, when is a rooftop water tank excluded from floor space index and plot coverage?",
+      "status": "answered",
+      "calls": 4,
+      "seconds": 35.3,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-04",
+      "question": "Which annexure does the original water conservation rule point to for rainwater harvesting structures?",
+      "status": "partial",
+      "calls": 7,
+      "seconds": 104.6,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-05",
+      "question": "How much of the money collected from buyers goes into the project account, and who signs off on withdrawals under the central RERA Act?",
+      "status": "answered",
+      "calls": 4,
+      "seconds": 49.2,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-06",
+      "question": "Under the 2016 Act, can a promoter collect a 15 percent booking payment before they sign and register the sale agreement?",
+      "status": "partial",
+      "calls": 11,
+      "seconds": 157.9,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-07",
+      "question": "The buyer reports a structural defect two years after possession. What repair deadline does the central RERA Act give the promoter?",
+      "status": "answered",
+      "calls": 4,
+      "seconds": 41.3,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-08",
+      "question": "What written approvals does a developer need to hand over the majority of the project rights and obligations to another company?",
+      "status": "partial",
+      "calls": 6,
+      "seconds": 111.0,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-09",
+      "question": "In the original Tamil Nadu RERA rules, which form tells a real estate agent that their registration has been revoked?",
+      "status": "answered",
+      "calls": 4,
+      "seconds": 96.6,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-10",
+      "question": "Which form and ordinary filing lead time does the 2017 Tamil Nadu Gazette prescribe for extending project registration?",
+      "status": "abstained",
+      "calls": 7,
+      "seconds": 92.7,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 0,
+      "expected_abstention": false,
+      "abstained": true
+    },
+    {
+      "id": "AN-11",
+      "question": "Which central provision lets an aggrieved buyer complain and what form do the original Tamil Nadu rules prescribe for filing with the Regulatory Authority?",
+      "status": "answered",
+      "calls": 5,
+      "seconds": 49.9,
+      "gold_evidence_groups": 2,
+      "gold_evidence_groups_cited": 2,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-12",
+      "question": "What does the central Act provide if possession is late and the buyer stays in the project, and what interest formula appears in the original Tamil Nadu rules?",
+      "status": "answered",
+      "calls": 5,
+      "seconds": 52.9,
+      "gold_evidence_groups": 2,
+      "gold_evidence_groups_cited": 2,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-13",
+      "question": "Does the Planning Act allow a local master plan to set aside land for parks and playgrounds?",
+      "status": "answered",
+      "calls": 6,
+      "seconds": 103.4,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-14",
+      "question": "In the indexed Planning Act, what can the planning authority do to stop unauthorised work that is still in progress?",
+      "status": "answered",
+      "calls": 4,
+      "seconds": 66.4,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 0,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-15",
+      "question": "In the supplied Planning Act compilation, what is the ordinary time to appeal a planning authority decision under section 49 and when does the clock start?",
+      "status": "answered",
+      "calls": 4,
+      "seconds": 43.7,
+      "gold_evidence_groups": 1,
+      "gold_evidence_groups_cited": 1,
+      "expected_abstention": false,
+      "abstained": false
+    },
+    {
+      "id": "AN-16",
+      "question": "Who has the current delegated authority to inspect a medium-risk CMDA application under the Single Window Portal workflow on 15 December 2026?",
+      "status": "abstained",
+      "calls": 0,
+      "seconds": 0.0,
+      "gold_evidence_groups": 0,
+      "gold_evidence_groups_cited": 0,
+      "expected_abstention": true,
+      "abstained": true
+    },
+    {
+      "id": "AN-17",
+      "question": "Which exact menu and upload sequence should I use to file a CMDA completion certificate in the Single Window Portal on 15 December 2026?",
+      "status": "abstained",
+      "calls": 0,
+      "seconds": 0.0,
+      "gold_evidence_groups": 0,
+      "gold_evidence_groups_cited": 0,
+      "expected_abstention": true,
+      "abstained": true
+    },
+    {
+      "id": "AN-18",
+      "question": "Which Maharashtra development control provision fixes the fire access road width for a proposed residential tower in Pune?",
+      "status": "abstained",
+      "calls": 0,
+      "seconds": 0.0,
+      "gold_evidence_groups": 0,
+      "gold_evidence_groups_cited": 0,
+      "expected_abstention": true,
+      "abstained": true
+    },
+    {
+      "id": "AN-19",
+      "question": "Can I build a hotel on survey number 74/2 in Chennai? I have no village or ward, and no zoning or land-use extract.",
+      "status": "abstained",
+      "calls": 0,
+      "seconds": 0.0,
+      "gold_evidence_groups": 0,
+      "gold_evidence_groups_cited": 0,
+      "expected_abstention": true,
+      "abstained": true
+    },
+    {
+      "id": "AN-20",
+      "question": "Is Blue Meridian Apartments Phase 2 in Chennai registered with Tamil Nadu RERA, and what is its project registration number?",
+      "status": "abstained",
+      "calls": 0,
+      "seconds": 0.0,
+      "gold_evidence_groups": 0,
+      "gold_evidence_groups_cited": 0,
+      "expected_abstention": true,
+      "abstained": true
+    }
+  ],
+  "retrieval": {
+    "metrics": {
+      "E1": {
+        "precision": 0.1875,
+        "recall": 0.84375,
+        "mrr": 0.7647569444444444,
+        "ndcg": 0.7691608497739206,
+        "all_evidence": 0.8125
+      },
+      "E2": {
+        "precision": 0.1375,
+        "recall": 0.65625,
+        "mrr": 0.5889756944444444,
+        "ndcg": 0.5953704768572191,
+        "all_evidence": 0.625
+      },
+      "E3": {
+        "precision": 0.1625,
+        "recall": 0.75,
+        "mrr": 0.6982104700854701,
+        "ndcg": 0.6906656589199778,
+        "all_evidence": 0.75
+      },
+      "E4": {
+        "precision": 0.1625,
+        "recall": 0.75,
+        "mrr": 0.7224264705882353,
+        "ndcg": 0.7175796661941383,
+        "all_evidence": 0.75
+      },
+      "E5": {
+        "precision": 0.21250000000000002,
+        "recall": 0.9375,
+        "mrr": 0.8298076923076924,
+        "ndcg": 0.8386736255662749,
+        "all_evidence": 0.9375
+      }
+    },
+    "snapshot": "c6f3e37d40248555a35f1e83",
+    "questions": 34
+  }
+}

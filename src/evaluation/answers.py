@@ -1,7 +1,7 @@
 from time import perf_counter
 
 from src.agents.contracts import Findings
-from src.agents.reasoning import normalize
+from src.agents.reasoning import claim_key
 from src.agents.workflow import run_input
 from src.schemas import Scope
 
@@ -54,7 +54,7 @@ def recovery_checks(run):
     retained_first = []
     if retried:
         # Finalization can merge duplicate text and preserve its citations under a different ID.
-        visible = {(finding["topic"], normalize(finding["text"])):
+        visible = {(finding["topic"], claim_key(finding["text"])):
                    {citation["evidence_id"] for citation in finding["citations"]}
                    for finding in report["findings"]}
         approved = {event["claim_id"] for event in events if event["status"] == "accepted"}
@@ -64,7 +64,7 @@ def recovery_checks(run):
                     claim_id = finding["claim_id"]
                     if claim_id in approved:
                         accepted_first.append(claim_id)
-                        key = draft["worker"], normalize(finding["text"])
+                        key = draft["worker"], claim_key(finding["text"])
                         if set(finding["citations"]) <= visible.get(key, set()):
                             retained_first.append(claim_id)
     recovered = retried - open_tasks
@@ -102,7 +102,7 @@ def run_multi_agent(graph, query, scope):
     status = report["status"]
     if status == "complete":
         status = "answered"
-    elif status == "abstained" and any(event.get("execution_error") for event in events):
+    elif status == "failed":
         status = "error"
     return {"status": status, "findings": report["findings"], "issues": [gap["reason"] for gap in report["gaps"]],
             "warnings": list(dict.fromkeys(warning for event in events for warning in event.get("warnings", []))),

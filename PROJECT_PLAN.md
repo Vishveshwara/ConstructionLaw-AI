@@ -1,10 +1,10 @@
 # ConstructionLaw AI implementation plan
 
-Build an evidence-backed construction law research assistant for central Indian regulations, Tamil Nadu and selected Chennai planning procedures.
+Focus on Tamil Nadu construction law and Chennai planning procedures. Keep the existing central legislation available for questions involving both the Act and Tamil Nadu rules.
 
 ## Current status
 
-As of 16 December 2026, the local source-lookup pilot is packaged and verified. It supports original-edition lookup, PDF uploads, saved reports, selected provision histories, model selection, a synthetic failure demo, and A1–A4 answer evaluation. All **96 tests passed**.
+As of 17 December 2026, the local pilot supports source lookup, PDF uploads, saved reports, selected provision histories, model selection, date-scoped project assessment, a synthetic failure demo and A1–A4 answer evaluation. Project assessment still depends on verified source coverage.
 
 ## Implementation priorities
 
@@ -18,6 +18,10 @@ Ship a local pilot for named-edition research. A user can select an indexed edit
 - [x] Package the local pilot with a single launcher for FastAPI and Streamlit. Verified a Qdrant and SQLite backup restored into a separate instance by generating an answer and reopening a report from before the backup. [Startup and backup instructions](README.md#start-the-local-app)
 - [x] Add direct PDF upload, local indexing and page links for stored files. Use local Ollama by default and require explicit selection before sending excerpts to a hosted model.
 - [x] List saved reports by heading and retain duration and model selection for new runs. Allow per-report selection of Ollama, OpenRouter and Groq when configured.
+- [x] Add editable suggested questions, an in-app guide and a benchmark explorer with review filters, recovery costs and retrieval metrics.
+- [x] Prepare a [Streamlit Community Cloud package](README.md#host-on-streamlit-community-cloud) with visitor-supplied OpenRouter, Groq or Ollama Cloud keys, session-scoped uploads and reports, and keyword and provision search.
+- [x] Keep Ollama visible when offline, refresh installed local models and add separate local and cloud setup tabs.
+- [ ] Deploy the private package and verify a live report with a visitor key. Keep the saved local benchmark separate from future hosted evaluations.
 
 Use the existing official corpus, 20 answer cases and 34 retrieval cases for pilot verification. Broader project assessment depends on reviewed source applicability. Reserve a fresh answer set for evaluation after the app workflow is ready.
 
@@ -26,6 +30,7 @@ Use the existing official corpus, 20 answer cases and 34 retrieval cases for pil
 - The workflow now reviews each finding for evidence support and relevance. Citation IDs must belong to retrieved, eligible passages. The graph excludes irrelevant findings, retries unresolved claims within the worker's existing attempt budget, and retains accepted findings from earlier attempts. Missing decisions leave the affected findings unapproved. Malformed, timed-out or misaddressed reviews produce no approvals for that review. Regression tests cover mixed findings, incorrect quantities, missing citations, citation scope errors and judge failures.
 - A separate report review checks accepted findings together for contradictions, unanswered parts and missing facts. The graph withholds both sides of a flagged conflict and preserves unrelated findings. Coverage gaps or an unavailable report review produce a partial report when findings remain. In a controlled test, Qwen identified the contradiction and the unanswered fee question, and also flagged an exception the question never asked about. The answer benchmark should measure both missed gaps and false positives.
 - The [20-case answer benchmark](data/evaluation/answers.jsonl) covers single-source and compound questions plus five assessment cases with expected gaps. The [saved A1–A3 review](data/evaluation/openrouter-answer-review.md) scores semantic support, relevance, citation accuracy and completeness. A3 retained all required findings covered by A2 and removed unrelated RERA material in two Planning Act cases. The [A4 recovery review](data/evaluation/a4-recovery-review.md) records targeted retry outcomes, model-call cost and preservation of accepted findings. The [runner](README.md#run-the-a4-recovery-comparison) supports a separately enabled timeout scenario.
+- The [original A4 manual review](data/evaluation/a4-recovery-review.md#manual-answer-scores) found 14 of 21 required findings across 20 cases. Natural retries cleared two task gaps but added no required finding. In AN-15, the planner dispatched only the legal worker and the judge accepted a central RERA appeal rule as Planning Act evidence.
 
 | Configuration | Planner and workers | Judge | Retry |
 | --- | --- | --- | --- |
@@ -33,6 +38,20 @@ Use the existing official corpus, 20 answer cases and 34 retrieval cases for pil
 | A2 · Multi-agent | Planner, workers and synthesis | Off | Off |
 | A3 · Multi-agent with judge | Planner, workers and synthesis | On | Off |
 | A4 · Multi-agent with recovery | Planner, workers and synthesis | On | On |
+
+#### Answer quality fixes · 17 December
+
+The suite passed 121 tests. Targeted local Qwen replays covered the central defect rule in AN-07, both the complaint provision and state form in AN-11, the late possession and interest provisions in AN-12, and both required appeal findings in AN-15. The five assessment cases produced specific evidence gaps without model calls. These checks span iterations of the workflow and index. The original benchmark remains the baseline.
+
+- [x] Route named instruments to eligible editions, carry edition limits through retries and supply source metadata to workers and the judge. Reject identifiable instrument and provision mismatches before model review.
+- [x] Separate central and state research tasks, including tasks sharing the same worker. Keep explicit references in retrieval and promote a related provision that cites the requested section.
+- [x] Separate lettered Gazette forms and the model agreement at ingestion. Exclude marginal captions from the body of the pinned central Gazette. Snapshot `3873dbc2b41610edd01fd007` contains all 34 editions, including all 92 central Act section labels.
+- [x] Reopen AN-11 and AN-12 through the local API on that snapshot. Both returned two verified quotations and no outstanding gaps. AN-11 cited Section 31 and Rule 37 in 132.66 seconds including model loading. AN-12 cited Section 18 and Rule 18 in 53.05 seconds. Earlier attempts remain in saved reports. The interrupted Docker run is excluded.
+- [x] Map requested parts to accepted claim IDs in final review. Distinguish technical failures from unsupported answers. Explain common assessment gaps without using unapproved source text.
+- [x] Rerun all 20 A4 cases with local Ollama on snapshot `3873dbc2b41610edd01fd007`. Recorded 15/17 evidence groups, 11 complete reports, 3 partial reports, 5 expected abstentions and 1 unexpected abstention. [Benchmark results](data/evaluation/a4-recovery-review.md#post-fix-ollama-rerun)
+- [ ] Regrade all 20 cases after the changes. Count false report gaps, missed qualifiers and extra unrelated claims. Repeat the matched A1–A4 comparison on one snapshot and model before attributing quality or cost changes to retries.
+
+#### Evaluation targets
 
 - Measure claim faithfulness, claim-to-citation accuracy, answer relevance, completeness, planner coverage, abstention, failure detection and recovery, and false acceptance and rejection. Report median and P95 latency, tokens and measurable RAM and VRAM use. Use manually verified legal evidence as ground truth. Expand the dataset after the comparison is reproducible.
 - Proposed initial targets are **100% citation validity**, **95% claim faithfulness**, **90% answer completeness**, **95% injected failure detection** and **90% recovery of recoverable failures**. These are targets for the answer benchmark. The current measurements cover retrieval, version lookups and source eligibility.
@@ -99,7 +118,7 @@ Use the existing official corpus, 20 answer cases and 34 retrieval cases for pil
 ### API, interface and observability · Partial
 
 - FastAPI serves the source catalogue, retrieval, evidence citations, provision history and saved agent runs. Streamlit exposes those functions alongside the evaluation results and fault lab. Agent reports show completed execution timelines and cited PDF pages.
-- The CLI prints graph updates during execution. Streamlit shows a loading indicator, displays the completed report and timeline, and can reopen the report by ID. Asynchronous jobs, live event streaming and document review controls are pending.
+- The CLI prints graph updates during execution. Streamlit shows a loading indicator, displays the completed report and timeline, and can reopen saved reports by heading. Asynchronous jobs, live event streaming and document review controls are pending.
 
 ### Agent and answer evaluation · Partial
 

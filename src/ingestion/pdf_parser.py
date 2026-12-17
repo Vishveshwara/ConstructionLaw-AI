@@ -12,7 +12,8 @@ class Page:
     text: str
 
 
-def parse_pdf(path: Path, pdf_pages: tuple[int, int] | None = None) -> tuple[list[Page], list[str]]:
+def parse_pdf(path: Path, pdf_pages: tuple[int, int] | None = None, *,
+              layout: str = "default") -> tuple[list[Page], list[str]]:
     if path.stat().st_size > 50 * 1024 * 1024:
         raise ValueError(f"{path.name} exceeds 50 MiB")
     pages = []
@@ -27,7 +28,14 @@ def parse_pdf(path: Path, pdf_pages: tuple[int, int] | None = None) -> tuple[lis
         for index in range(first - 1, last):
             page = document[index]
             number = page.number + 1
-            text = page.get_text(sort=True)
+            clip = None
+            if layout == "central_gazette_act":
+                # The pinned central Gazette's 612-point pages alternate left/right
+                # marginal captions. Sorting the entire page splices them into clauses.
+                if abs(page.rect.width - 612) > 1:
+                    raise ValueError("Unexpected page width for the central Gazette layout")
+                clip = pymupdf.Rect(120, 0, 491, page.rect.height)
+            text = page.get_text(sort=True, clip=clip)
             if len(text.strip()) < 30 and page.get_images():
                 try:
                     ocr = page.get_textpage_ocr(language="eng", dpi=200, full=True)

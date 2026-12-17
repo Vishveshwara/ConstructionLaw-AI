@@ -15,7 +15,8 @@ class Source(BaseModel):
     domain: str
     target_provision: str | None = None
     amends_edition: str | None = None
-    layout: Literal["default", "numbered", "decimal", "compiled_act"] = "default"
+    layout: Literal["default", "numbered", "numbered_forms", "numbered_gazette", "decimal",
+                    "compiled_act", "central_gazette_act"] = "default"
     url: HttpUrl
     file: Path
     sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")

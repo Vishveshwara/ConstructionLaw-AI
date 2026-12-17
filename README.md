@@ -1,6 +1,8 @@
 # ConstructionLaw AI
 
-ConstructionLaw AI searches official Indian construction documents by meaning, keywords and provision numbers. The source lookup returns evidence from a named edition. A separate synthetic demo runs a planner, specialised workers, synthesis, judge and bounded recovery in LangGraph.
+ConstructionLaw AI focuses on Tamil Nadu building rules, planning and RERA, including the central legislation already in the library. Select a suggested question, edit it, then choose **Search sources** for cited passages or **Generate report** for a reviewed answer. Open **How to use** in the sidebar for examples and guidance.
+
+[Start locally](#start-the-local-app) · [Host on Streamlit Community Cloud](#host-on-streamlit-community-cloud) · [Read the benchmarks](#read-the-benchmarks)
 
 See the [implementation plan](PROJECT_PLAN.md) for verified progress and priorities and [SKILLS.md](SKILLS.md) for engineering guidance.
 
@@ -40,7 +42,47 @@ In **Research assistant**, choose **Provider** and **Model** for the report you 
 
 **Saved reports** lists completed reports by a heading derived from the question. Select a heading to reopen the report. New reports show elapsed generation time, including retrieval and review, and the provider and model used. Earlier reports keep their existing findings and citations.
 
-### Back up and restore a pilot
+Search saved reports by part of the heading or the UTC date in YYYY-MM-DD format. A **Failed** report indicates a technical issue. An **Abstained** report has no answer the app could support. A **Partial** report keeps supported findings and lists unresolved issues. A **Complete** status means the workflow reported no remaining gaps. Check the linked pages before relying on a finding.
+
+### Document selection and project assessment
+
+For a question spanning multiple official documents, leave **All indexed editions** selected. The planner sees only eligible titles and IDs. It can research separate documents in the same domain. The pilot recognizes common names for the Planning Act, central RERA Act, Tamil Nadu RERA Rules and original building rules. An explicitly selected edition limits the search, including on retries. A source outside the selected scope cannot supply a missing part.
+
+When the app splits a paired central RERA and Tamil Nadu rules question into two explicit clauses, each worker selects a quotation. Review checks that each quotation matches one retrieved passage after whitespace normalization. Other questions can still receive paraphrased findings. Open **Sources** to inspect the provision, page and surrounding text.
+
+Choose **Assess a project as of a specific date** to check applicability in Tamil Nadu on that date. The default is source lookup. Project assessment requires verified effective dates and review coverage. The pilot can explain several common evidence gaps even when no source qualifies. These suggestions do not verify project facts. Uploaded PDFs are available for source lookup only.
+
+After updating an existing installation, rerun the official ingestion command with `data/manifests/pilot.json` and restart the app. This separates Tamil Nadu Gazette forms and the model agreement from the last numbered rule and keeps the central Gazette's side headings out of the body text. Saved reports retain their original citations.
+
+## Host on Streamlit Community Cloud
+
+The hosted entry point runs the research workflow and BM25+ keyword and provision search in one process. The local app also supports vector search, reranking, persistent history and Ollama. The hosted version needs no separate FastAPI, Qdrant or Ollama server.
+
+1. From an installation with the [official documents indexed](#index-and-search-official-pdfs), run the following commands to rebuild the package and preview it locally. If you already have the deployment ZIP, start at step 2.
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m scripts.prepare_hosted
+   .\.venv\Scripts\python.exe -m streamlit run app/cloud.py --server.address 127.0.0.1 --server.port 8502
+   ```
+
+2. Extract `results/constructionlaw-streamlit.zip` into a new **private** GitHub repository. Commit and push the extracted files at the repository root. Include the hidden `.streamlit/config.toml`, `app/corpus.json.gz`, `app/requirements.txt`, `src/` and `data/`. The package contains indexed source text. Check redistribution permissions before sharing it or making an app public. The export filters the active index against the pilot manifest and excludes uploads, demo files, sources without indexing or excerpt permission, local databases, logs and credentials.
+3. Sign in to [Streamlit Community Cloud](https://share.streamlit.io/) with GitHub and grant access to the private repository. Select **Create app** and **Yup, I have an app**. Pick the repository, its branch and `app/cloud.py` as the main file. Under **Advanced settings**, select Python 3.11 and leave secrets empty. Select **Deploy**. See the [deployment guide](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy) and [dependency file rules](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/app-dependencies).
+4. Try the suggested Planning Act question and click **Search sources**. Check that Section 57 opens in the Tamil Nadu Town and Country Planning Act. In **Document library**, the Reports column identifies the four official editions enabled for model access. Other editions remain searchable.
+5. To test a report, choose OpenRouter, Groq or Ollama Cloud in the sidebar, enter your own key, select **Load models** and choose a chat model. You can also enter its exact ID. A report may make several billable calls. Open **Sources** to verify the pages, then download the report from **Saved reports**.
+
+Open **Ollama setup → Ollama Cloud** for instructions. Create an [Ollama API key](https://ollama.com/settings/keys) and use the model name shown in the cloud catalogue. The deployed app connects to [Ollama Cloud](https://docs.ollama.com/cloud) over HTTPS. It cannot reach a visitor's local server via localhost. Cloud models lack [schema-constrained output](https://docs.ollama.com/capabilities/structured-outputs), so the app requests JSON and validates each response. If validation fails, try a different model.
+
+For an existing deployment, rebuild the ZIP and update the extracted files on the deployed branch. Keep `app/cloud.py` as the entry point.
+
+Each visitor provides their own key. The Streamlit server handles the key and sends requests to the selected provider. The model receives the question and retrieved evidence. Uploaded PDF excerpts require explicit consent for that provider. The hosted app indexes text PDFs up to 20 MiB total per session. It parses them using temporary files and keeps the search index and reports in session memory. **Clear session** clears the visitor's key, reports and uploads. Reloading the page starts a new [Streamlit session](https://docs.streamlit.io/develop/api-reference/caching-and-state/st.session_state). Avoid uploading confidential material to a server or provider you do not trust.
+
+## Read the benchmarks
+
+Open **Benchmarks → Answers**. The hosted page displays a saved local 20-case Ollama run. The local page also lets you choose other runs. **Needs review** shows cases with missing evidence, incomplete answers or unexpected outcomes. Expand **Recovery and cost** to compare naturally occurring and injected failures, retry calls and findings retained. Coverage measures required document and page groups. Verify the cited text before judging accuracy.
+
+**Retrieval** compares how often the top five passages covered the required evidence. Expand **How to read the scores** for metric definitions. The displayed results describe saved experiments. Changing a model in the app does not rerun the benchmark.
+
+## Back up and restore a pilot
 
 Back up the active corpus and saved reports from a local Qdrant server. Use a new backup directory for each run. The backup contains report history, so store it with the same access controls as your app data.
 
@@ -89,7 +131,7 @@ Open the Fault Injection Lab and choose a scenario. The Research assistant, Docu
 
 ## Run live source lookup with local Qwen
 
-Start your existing Ollama container and confirm the installed model tag with `docker exec <container> ollama list`. The host app uses Ollama's local chat API and validates the planner, worker and judge responses against the workflow schemas. [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+Start Docker Desktop, run `docker compose up -d qdrant`, then start your existing Ollama container or native Ollama app. Check `http://127.0.0.1:11434/api/tags` for installed models. In **Research assistant**, choose **Ollama** and select **Refresh models** if the list is empty. **Ollama setup → Local Ollama** covers installation and testing. The host app uses Ollama's local chat API and validates the planner, worker and judge responses against the workflow schemas. [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
 
 With the official PDF snapshot running on Qdrant, use these settings in PowerShell or put the corresponding assignments in `.env`.
 
@@ -253,7 +295,7 @@ $env:DATA_DIR = "data/processed"
 .\.venv\Scripts\python.exe -m scripts.evaluate_retrieval --dataset data/evaluation/held_out.jsonl --out results/held-out
 ```
 
-For a faster run that measures BM25+, embeddings and fusion, add `--no-rerank` and use a different output directory. Open **Evaluation** in Streamlit or read `summary.json` for aggregate scores, `rankings.jsonl` for per-question citation rankings, and `dispositions.jsonl` for date and source eligibility checks.
+For a faster run that measures BM25+, embeddings and fusion, add `--no-rerank` and use a different output directory. Open **Benchmarks → Retrieval** in Streamlit or read `summary.json` for aggregate scores, `rankings.jsonl` for per-question citation rankings, and `dispositions.jsonl` for date and source eligibility checks.
 
 [held_out.jsonl](data/evaluation/held_out.jsonl) contains 34 cases labelled against snapshot `c6f3e37d40248555a35f1e83`. Its evidence references use the edition IDs in the [pilot source register](data/manifests/pilot.json) and one-based PDF page numbers. Each expected answer is scoped to the cited text and the date, where provided.
 

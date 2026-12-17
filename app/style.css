@@ -1,0 +1,46 @@
+[data-testid="stMainBlockContainer"] {max-width: 1150px; padding: 4rem 4.8% 4rem;}
+[data-testid="stHeader"] {background:transparent; height:3rem;}
+[data-testid="stSidebar"] {min-width: 272px; max-width: 285px;}
+[data-testid="stSidebarUserContent"] {padding-top:0; padding-bottom:1rem;}
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {gap:10px;}
+[data-testid="stSidebar"] hr {margin:10px 0;}
+[data-testid="stSidebar"] a {color:#b5e1ce;}
+[data-testid="stSidebar"] [role="radiogroup"] {gap:5px;}
+[data-testid="stSidebar"] [role="radiogroup"] label {
+    margin:0; padding:8px 12px; border-radius:9px; width:100% !important; gap:0;
+}
+[data-testid="stSidebar"] [role="radiogroup"] label:hover {background:#ffffff0c;}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {background:#286055;}
+[data-testid="stSidebar"] [role="radiogroup"] label:focus-within {outline:2px solid #90d4b6;}
+[data-testid="stSidebar"] [role="radiogroup"] label > div > div:first-child:not([data-testid]) {display:none;}
+[data-testid="stSidebar"] [role="radiogroup"] label span[role="img"] {margin-right:8px; font-size:18px;}
+[data-testid="stSidebar"] [role="radiogroup"] p {font-size:15px;}
+[data-testid="stSidebar"] [data-testid="stIconMaterial"] {margin-right:7px;}
+.brand {display:flex; align-items:center; gap:10px; font-family:Georgia,serif; font-size:23px; letter-spacing:-.8px; margin-bottom:28px;}
+.brand b {color:#b6e0c5; font:600 12px sans-serif; letter-spacing:.05em;}
+.brand img {width:32px;}
+.banner {position:relative; overflow:hidden; padding:10px 0 24px; border-bottom:1px solid #cedbd2; margin-bottom:8px;}
+.banner .eyebrow, .nav-label {font:bold 11px sans-serif; letter-spacing:.16em; color:#427e6d; margin-bottom:12px; text-transform:uppercase;}
+.nav-label {color:#a6cbbb; margin:10px 0 0 12px;}
+.banner .headline {color:#133e37; font:normal clamp(35px,3.3vw,49px)/1.14 Georgia,serif; letter-spacing:-1.6px; margin:0 0 10px;}
+.banner .desc {color:#526864; font-size:15px; line-height:1.5; max-width:64%;}
+.banner img {position:absolute; right:0; bottom:-2px; width:32%; max-height:100%;}
+[data-testid="stForm"], [data-testid="stMetric"] {background:white; padding:20px; border-radius:15px; border:1px solid #dbe4dc; box-shadow:0 3px 10px #25433405;}
+[data-testid="stMetricValue"] {font:normal 31px Georgia,serif; color:#17554a;}
+[data-testid="stTextArea"] textarea {font-size:17px; line-height:1.55;}
+[data-testid="stForm"] button {min-height:44px;}
+[data-testid="stMain"] h2 {font:normal 28px Georgia,serif; letter-spacing:-.65px;}
+[data-testid="stMain"] h3 {font-weight:600; font-size:19px; letter-spacing:-.4px;}
+.st-key-suggestions button {background:white; text-align:left; justify-content:flex-start; padding:16px; gap:12px; min-height:100px; height:100%; border-color:#dae3dc;}
+.st-key-suggestions button * {white-space:normal !important; text-overflow:clip !important; overflow:visible !important;}
+.st-key-suggestions button p {font-size:15px; line-height:1.45;}
+.st-key-suggestions button:hover {background:#eff7f1; border-color:#418975; color:#17554a;}
+.st-key-suggestions button [data-testid="stIconMaterial"] {color:#19735f;}
+.st-key-suggestions [data-testid="stColumn"] > div {height:100%;}
+@media(max-width:830px) {
+    .banner img {display:none;}
+    .banner .headline {font-size:clamp(27px,7.8vw,35px); text-wrap:balance;}
+    .banner .desc {max-width:100%;}
+    [data-testid="stMainBlockContainer"] {padding:3.5rem 5% 2rem;}
+    .st-key-suggestions button {min-height:65px;}
+}

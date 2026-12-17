@@ -132,6 +132,20 @@ def test_scan_warns_without_indexing_unreviewed_ocr(tmp_path):
     assert any("PDF page 1: OCR" in warning for warning in warnings)
 
 
+def test_central_gazette_marginal_titles_do_not_interrupt_quotations(tmp_path):
+    path = tmp_path / "gazette.pdf"
+    with pymupdf.open() as document:
+        page = document.new_page(width=612, height=792)
+        page.insert_text((65, 90), "Filing of\ncomplaints", fontsize=9)
+        page.insert_text((125, 90), "31. (1) Any person may file a complaint with the\nAuthority.", fontsize=9)
+        page.insert_text((500, 90), "Cross note", fontsize=9)
+        document.save(path)
+    pages, _ = parse_pdf(path, layout="central_gazette_act")
+    assert " ".join(pages[0].text.split()) == "31. (1) Any person may file a complaint with the Authority."
+    unscoped, _ = parse_pdf(path)
+    assert "complaints" in unscoped[0].text and "Cross note" in unscoped[0].text
+
+
 def test_gazette_section_margins_and_annexure_namespaces(corpus):
     _, _, _, sources, encoder = corpus
     act = sources[1].model_copy(update={"instrument": "act"})
@@ -163,6 +177,18 @@ def test_numbered_regulations_and_model_clauses(corpus):
     assert [p.provision for p in chunk_pages(model, "digest", pages, encoder.count)] == [
         "Preamble", "Clause 5.4.3",
     ]
+
+
+def test_requested_remedy_is_found_alongside_exact_section(corpus):
+    index, snapshot, _, _, encoder = corpus
+    source = snapshot.sources["demo-building"].model_copy(update={"instrument": "act"})
+    pages = [Page(1, None, "Section 49\nPlanning decisions.\nSection 50\nOrders under section 49.\n"
+                           "Section 79\nAppeal against a decision under section 49.\n")]
+    passages = chunk_pages(source, "digest", pages, encoder.count)
+    local = replace(snapshot, passages={p.id: p for p in passages})
+    search = Search(local, index.client, encoder)
+    result = search.search("Time to appeal a decision under section 49?", Scope(edition=source.edition))
+    assert result["result"][:2] == [passages[0].id, passages[2].id]
 
 
 def test_compiled_act_sections_remain_separately_searchable(corpus):
@@ -541,7 +567,7 @@ def test_claim_review_leaves_unverified_findings_out_of_report(corpus, fault):
         assert report["status"] == "partial"
         assert [finding["text"] for finding in report["findings"]] == ["registers apartment projects"]
     else:
-        assert report["status"] == "abstained"
+        assert report["status"] == "failed"
         assert report["findings"] == []
 
 
@@ -662,6 +688,10 @@ def test_streamlit_reopens_research_report_in_new_session(tmp_path, monkeypatch)
         assert reopened.subheader[0].value == "Complete"
         assert reopened.header[0].value == "What permit is required"
         assert reopened.get("link_button")[0].proto.url.endswith("/demo-building#page=1")
+        reopened.text_input[0].set_value("unknown heading").run()
+        assert any("No matching reports" in item.value for item in reopened.info)
+        reopened.text_input[0].set_value("PERMIT").run()
+        assert reopened.header[0].value == "What permit is required"
 
         app.text_area[0].set_value("What is the color of the moon?")
         app.button[0].click().run()
@@ -743,6 +773,39 @@ def test_uploaded_pdf_is_searchable_and_hosted_models_require_opt_in(tmp_path, m
     with TestClient(create_app(settings)) as client:
         assert client.get("/v1/documents").json()[-1]["edition"] == edition
         assert client.get(f"/v1/runs/{report['run_id']}").json() == report
+
+
+def test_frontend_project_scope_does_not_keep_stale_results(monkeypatch):
+    app_test = pytest.importorskip("streamlit.testing.v1").AppTest
+    app_path = Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"
+    requests = []
+
+    def request(method, url, *, json, content, timeout):
+        route = url.removeprefix("http://127.0.0.1:8000")
+        if route == "/v1/runs":
+            requests.append(json)
+            response = {"report": {"title": "Project check", "status": "abstained", "scope": json["scope"],
+                                   "findings": [], "gaps": [{"topic": "scope", "reason": "Missing local rules"}]},
+                        "events": []}
+        else:
+            response = {"/ready": {"fixture": False, "demo_enabled": False},
+                        "/v1/models": {"ollama": ["local:test"]},
+                        "/v1/documents": [{"edition": "test", "title": "Building regulations"}]}[route]
+        return httpx.Response(200, json=response, request=httpx.Request(method, url))
+
+    monkeypatch.setenv("CONSTRUCTION_API_URL", "http://127.0.0.1:8000")
+    monkeypatch.setattr("httpx.request", request)
+    app = app_test.from_file(app_path).run()
+    app.toggle[0].set_value(True).run()
+    app.date_input[0].set_value(date(2026, 12, 15))
+    app.text_area[0].set_value("Which local rules apply?")
+    app.button[0].click().run()
+    assert not app.exception
+    assert requests[0]["scope"] == {"mode": "project_assessment", "state": "IN-TN", "edition": None,
+                                    "as_of": "2026-12-15"}
+    assert any("Missing local rules" in warning.value for warning in app.warning)
+    app.toggle[0].set_value(False).run()
+    assert not app.exception and not app.warning
 
 
 def test_pilot_backup_restores_the_active_snapshot_and_saved_runs(corpus, tmp_path):

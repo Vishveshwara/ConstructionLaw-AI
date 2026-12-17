@@ -143,7 +143,7 @@ class Index:
                         passages.update((passage.id, passage) for passage in reusable[source.edition])
                         warnings.extend(reused_warnings[source.edition])
                     continue
-                pages, issues = parse_pdf(file, source.pdf_pages)
+                pages, issues = parse_pdf(file, source.pdf_pages, layout=source.layout)
                 warnings.extend(f"{source.edition}: {issue}" for issue in issues)
                 chunks = chunk_pages(source, digest, pages, encoder.count, strategy)
                 if append and not chunks:
